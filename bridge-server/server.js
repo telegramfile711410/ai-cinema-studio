@@ -292,10 +292,19 @@ app.post('/api/autopilot/daily-run', async (req, res) => {
   (async () => {
     try {
       const trendsPath = path.resolve('../frontend/public/data/daily_trends.json');
-      if (!fs.existsSync(trendsPath)) {
-        throw new Error('daily_trends.json not found. Run daily-trend-research workflow first.');
+      let trends;
+      if (fs.existsSync(trendsPath)) {
+        trends = JSON.parse(fs.readFileSync(trendsPath, 'utf-8'));
+      } else {
+        const remoteUrl =
+          process.env.DAILY_TRENDS_URL ||
+          'https://telegramfile711410.github.io/ai-cinema-studio/data/daily_trends.json';
+        const r = await fetch(remoteUrl);
+        if (!r.ok) {
+          throw new Error(`daily_trends.json not found locally or at ${remoteUrl} (${r.status})`);
+        }
+        trends = await r.json();
       }
-      const trends = JSON.parse(fs.readFileSync(trendsPath, 'utf-8'));
       const topTopic = trends?.topics?.[0];
       if (!topTopic) throw new Error('No topics found in daily_trends.json');
 
