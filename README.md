@@ -65,6 +65,16 @@ The bridge runs at `http://localhost:3456` with CORS + Private Network Access (`
 
 ---
 
-## 5. n8n Webhook Integration (Optional)
+## 5. Free Online Hosting for `bridge-server/` (Hugging Face Spaces — 16GB RAM)
+
+To run **Free Edge TTS**, **FFmpeg Assembly**, and **YouTube Draft Upload** online without keeping your PC running:
+1. Create a new **Docker Space** on [Hugging Face Spaces](https://huggingface.co/new-space) (16GB RAM free tier).
+2. Upload the contents of `bridge-server/` (including `Dockerfile` and `.dockerignore`).
+3. Once running, copy your Space URL (e.g. `https://yourname-ai-cinema-bridge.hf.space`) and paste it into **Studio Settings → Local Bridge Server URL**.
+*(Note: Google Flow AI Chrome CDP automation still requires running `bridge-server` locally on your PC where Chrome is signed into Flow AI.)*
+
+---
+
+## 6. n8n Webhook Integration (Optional)
 
 Set `N8N_WEBHOOK_URL` in **Studio Settings** (or GitHub Secrets) to receive JSON payloads when Daily Auto-Research or Mode 2 Daily Hands-Free Video Factory completes. You can also trigger `POST http://localhost:3456/api/autopilot/daily-run` from an n8n HTTP Request node.
