@@ -9,6 +9,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { FlowAutomator } from './flowAutomator.js';
 import { assemblePart, imageToKenBurnsClip, mergeAllParts, probeAudioDuration } from './movieAssembler.js';
 import { getOAuthClient, uploadYouTubeDraft } from './youtubeUploader.js';
+import { callMcpStdio, loadMcpServersConfig } from './mcpBridge.js';
 
 const PORT = Number(process.env.PORT || 3456);
 const PROJECTS_ROOT = path.resolve('projects');
@@ -122,6 +123,42 @@ app.post('/api/ffmpeg/image-to-clip', async (req, res) => {
     await imageToKenBurnsClip({ imagePath: imgPath, outClipPath: outClip, durationSeconds });
     res.json({ ok: true, clipPath: outClip });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * MCP Bridge Endpoints (Flow MCP / FFmpeg MCP / Playwright MCP)
+ */
+app.get('/api/mcp/servers', (_req, res) => {
+  res.json(loadMcpServersConfig());
+});
+
+app.post('/api/mcp/tools', async (req, res) => {
+  try {
+    const { serverKey = 'flow' } = req.body || {};
+    const result = await callMcpStdio({ serverKey, method: 'tools/list' });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/mcp/call', async (req, res) => {
+  try {
+    const { serverKey = 'flow', toolName, args = {} } = req.body || {};
+    if (!toolName) return res.status(400).json({ error: 'toolName is required' });
+    broadcast('mcp', `Calling MCP ${serverKey}.${toolName}...`);
+    const result = await callMcpStdio({
+      serverKey,
+      method: 'tools/call',
+      params: { name: toolName, arguments: args },
+      timeoutMs: 60000
+    });
+    broadcast('mcp', `MCP ${serverKey}.${toolName} completed.`);
+    res.json(result);
+  } catch (err) {
+    broadcast('error', `MCP error: ${err.message}`);
     res.status(500).json({ error: err.message });
   }
 });

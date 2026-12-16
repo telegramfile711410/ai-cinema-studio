@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check flowAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js"
+    "check": "node --check server.js && node --check flowAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js && node --check mcpBridge.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

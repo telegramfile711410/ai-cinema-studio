@@ -29,6 +29,10 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
   const [logs, setLogs] = useState([]);
   const [privacyStatus, setPrivacyStatus] = useState('private');
   const [colorGrade, setColorGrade] = useState('none');
+  const [mcpServer, setMcpServer] = useState('flow');
+  const [mcpToolName, setMcpToolName] = useState('flow_generate');
+  const [mcpArgsJson, setMcpArgsJson] = useState('{}');
+  const [mcpOutput, setMcpOutput] = useState('');
   const [busyAction, setBusyAction] = useState('');
   const [error, setError] = useState('');
 
@@ -134,6 +138,37 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
 
   const handlePauseFlow = async () => {
     await bridgePost('/api/flow/pause', {}).catch((e) => setError(e.message));
+  };
+
+  const handleListMcpTools = async () => {
+    setError('');
+    setBusyAction('mcp-list');
+    try {
+      const res = await bridgePost('/api/mcp/tools', { serverKey: mcpServer });
+      setMcpOutput(JSON.stringify(res, null, 2));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleCallMcpTool = async () => {
+    setError('');
+    setBusyAction('mcp-call');
+    try {
+      const parsedArgs = JSON.parse(mcpArgsJson || '{}');
+      const res = await bridgePost('/api/mcp/call', {
+        serverKey: mcpServer,
+        toolName: mcpToolName,
+        args: parsedArgs
+      });
+      setMcpOutput(JSON.stringify(res, null, 2));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction('');
+    }
   };
 
   const stage3Locked = Boolean(project.locks?.stage3);
@@ -269,6 +304,87 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
             </button>
           </div>
         </div>
+      </div>
+
+      {/* MCP Automation Bridge (Flow / FFmpeg / Playwright MCP) */}
+      <div className="rounded-2xl border border-cinema-border bg-cinema-panel p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-white">MCP Automation Bridge (Flow / FFmpeg / Playwright MCP)</h3>
+            <p className="text-xs text-zinc-400">
+              Invoke local stdio MCP servers directly from the Web Studio via <code>bridge-server/mcp-servers.json</code>.
+            </p>
+          </div>
+          {project.scenes?.[0] && (
+            <button
+              type="button"
+              onClick={() => {
+                setMcpServer('flow');
+                setMcpToolName('flow_generate');
+                setMcpArgsJson(
+                  JSON.stringify(
+                    {
+                      prompt: project.scenes[0].i2vPrompt || project.scenes[0].imagePrompt,
+                      aspectRatio: project.aspectRatio || '16:9'
+                    },
+                    null,
+                    2
+                  )
+                );
+              }}
+              className="rounded-lg border border-cinema-cyan/40 bg-cinema-cyan/10 px-3 py-1 text-xs text-cinema-cyan hover:bg-cinema-cyan/20"
+            >
+              Load Scene #1 into Flow MCP
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
+          <select
+            value={mcpServer}
+            onChange={(e) => setMcpServer(e.target.value)}
+            className="rounded-lg border border-cinema-border bg-cinema-bg px-3 py-2 text-xs text-white md:col-span-3"
+          >
+            <option value="flow">Google Flow MCP (flow)</option>
+            <option value="ffmpeg">FFmpeg MCP (ffmpeg)</option>
+            <option value="playwright">Playwright MCP (playwright)</option>
+          </select>
+          <input
+            type="text"
+            value={mcpToolName}
+            onChange={(e) => setMcpToolName(e.target.value)}
+            placeholder="Tool name (e.g. flow_generate)"
+            className="rounded-lg border border-cinema-border bg-cinema-bg px-3 py-2 text-xs text-white md:col-span-4"
+          />
+          <button
+            disabled={!bridgeHealth.online || busyAction === 'mcp-list'}
+            onClick={handleListMcpTools}
+            className="rounded-lg border border-cinema-border bg-cinema-card px-3 py-2 text-xs text-zinc-200 hover:border-cinema-accent disabled:opacity-40 md:col-span-2"
+          >
+            List Tools
+          </button>
+          <button
+            disabled={!bridgeHealth.online || busyAction === 'mcp-call'}
+            onClick={handleCallMcpTool}
+            className="rounded-lg bg-cinema-accent px-3 py-2 text-xs font-semibold text-black hover:bg-amber-400 disabled:opacity-40 md:col-span-3"
+          >
+            Run MCP Tool
+          </button>
+        </div>
+
+        <textarea
+          rows={3}
+          value={mcpArgsJson}
+          onChange={(e) => setMcpArgsJson(e.target.value)}
+          placeholder='{"prompt": "..."}'
+          className="w-full rounded-lg border border-cinema-border bg-cinema-bg p-2.5 font-mono text-[11px] text-zinc-200"
+        />
+
+        {mcpOutput && (
+          <pre className="max-h-40 overflow-y-auto rounded-lg border border-cinema-border bg-black/70 p-2.5 font-mono text-[11px] text-emerald-300">
+            {mcpOutput}
+          </pre>
+        )}
       </div>
 
       {/* Offline / Cloud-Only Fallback Downloads */}

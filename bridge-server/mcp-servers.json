@@ -1,0 +1,22 @@
+{
+  "servers": {
+    "flow": {
+      "label": "Google Flow MCP",
+      "command": "npx",
+      "args": ["-y", "flow-mcp-server"],
+      "description": "Flow project, character lock, generate, narrate & assemble"
+    },
+    "ffmpeg": {
+      "label": "FFmpeg MCP",
+      "command": "npx",
+      "args": ["-y", "ffmpeg-mcp"],
+      "description": "Audio speed_up, extract_audio & media transforms"
+    },
+    "playwright": {
+      "label": "Playwright MCP",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"],
+      "description": "Browser automation fallback"
+    }
+  }
+}
