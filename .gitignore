@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+bridge-server/node_modules/
+
+# Build outputs
+frontend/dist/
+
+# Secrets & Credentials (STRICT SECURITY)
+.env
+.env.*
+*.env
+oauth-tokens.json
+bridge-server/oauth-tokens.json
+bridge-server/client_secret*.json
+credentials.json
+
+# Browser profiles & runtime data
+flow-profile/
+bridge-server/flow-profile/
+projects/
+bridge-server/projects/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
+__pycache__/
+*.pyc

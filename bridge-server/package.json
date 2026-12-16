@@ -1,0 +1,20 @@
+{
+  "name": "ai-cinema-bridge-server",
+  "version": "3.0.0",
+  "description": "Local Companion Engine for Universal AI Cinema Studio V3.0",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check flowAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "googleapis": "^144.0.0",
+    "node-cron": "^3.0.3",
+    "playwright": "^1.50.1",
+    "ws": "^8.18.0"
+  }
+}

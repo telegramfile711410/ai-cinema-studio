@@ -1,0 +1,47 @@
+{
+  "niches": [
+    {
+      "id": "hindu-mythology",
+      "name": "Hindu Mythology & Epics",
+      "keywords": ["Ramayana untold story", "Mahabharata unknown mystery", "Lord Shiva cosmic story", "Hindu mythology AI film"],
+      "regionCode": "IN",
+      "suggestedGenre": "Hindu Mythology",
+      "defaultDurationMin": 12
+    },
+    {
+      "id": "hollywood-scifi",
+      "name": "Hollywood Sci-Fi & Space",
+      "keywords": ["sci fi short film space", "cyberpunk dystopia AI movie", "deep space survival story"],
+      "regionCode": "US",
+      "suggestedGenre": "Hollywood Sci-Fi",
+      "defaultDurationMin": 10
+    },
+    {
+      "id": "horror-mystery",
+      "name": "Horror & Supernatural Mystery",
+      "keywords": ["scary true horror story", "haunted village mystery", "analog horror short film"],
+      "regionCode": "US",
+      "suggestedGenre": "Horror & Mystery Thriller",
+      "defaultDurationMin": 8
+    },
+    {
+      "id": "historical-doc",
+      "name": "Ancient History & Lost Civilizations",
+      "keywords": ["lost ancient civilization documentary", "mystery of ancient temples", "forgotten history AI"],
+      "regionCode": "US",
+      "suggestedGenre": "Historical/Documentary",
+      "defaultDurationMin": 15
+    },
+    {
+      "id": "ghibli-fantasy",
+      "name": "2D Stylized / Ghibli Fantasy",
+      "keywords": ["ghibli style animated short", "cozy fantasy story", "magical forest tale"],
+      "regionCode": "US",
+      "suggestedGenre": "2D Stylized/Ghibli Animation",
+      "defaultDurationMin": 6
+    }
+  ],
+  "maxResultsPerNiche": 15,
+  "publishedWithinDays": 14,
+  "minOutlierScore": 1.5
+}

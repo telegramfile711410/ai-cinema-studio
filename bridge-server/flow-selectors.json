@@ -1,0 +1,11 @@
+{
+  "flowUrl": "https://labs.google/fx/tools/flow",
+  "newProjectButton": "button:has-text('New project'), button:has-text('Create')",
+  "promptTextarea": "textarea[placeholder*='prompt' i], textarea[aria-label*='prompt' i], div[contenteditable='true']",
+  "uploadReferenceInput": "input[type='file']",
+  "aspectRatio16x9": "button:has-text('16:9')",
+  "aspectRatio9x16": "button:has-text('9:16')",
+  "generateButton": "button:has-text('Generate'), button[aria-label*='Generate' i]",
+  "downloadVideoButton": "button[aria-label*='Download' i], a[download], button:has-text('Download')",
+  "generatingIndicator": "[data-status='generating'], text=/Generating|Processing/i"
+}

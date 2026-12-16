@@ -1,0 +1,295 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import express from 'express';
+import cors from 'cors';
+import { WebSocketServer } from 'ws';
+import { FlowAutomator } from './flowAutomator.js';
+import { assemblePart, mergeAllParts, probeAudioDuration } from './movieAssembler.js';
+import { getOAuthClient, uploadYouTubeDraft } from './youtubeUploader.js';
+
+const PORT = Number(process.env.PORT || 3456);
+const PROJECTS_ROOT = path.resolve('projects');
+fs.mkdirSync(PROJECTS_ROOT, { recursive: true });
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server });
+
+// CORS + Private Network Access (PNA) for HTTPS GitHub Pages -> Localhost
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+app.use(cors());
+app.use(express.json({ limit: '150mb' }));
+
+function broadcast(type, message, extra = {}) {
+  const payload = JSON.stringify({ type, message, timestamp: new Date().toISOString(), ...extra });
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      client.send(payload);
+    }
+  }
+  console.log(`[${type}] ${message}`);
+}
+
+const flow = new FlowAutomator({
+  selectorsPath: path.resolve('flow-selectors.json'),
+  cdpUrl: process.env.CHROME_CDP_URL || 'http://localhost:9222',
+  logger: (msg) => broadcast('flow', msg)
+});
+
+// Strict Sequential Resource Lock (8GB RAM Safe):
+// Never run Chrome/Flow AI and FFmpeg encoding simultaneously.
+let activePhase = 'IDLE'; // IDLE | PHASE_1_AUDIO | PHASE_2_FLOW_AI | PHASE_3_FFMPEG
+
+function decodeDataUrlToFile(dataUrl, outPath) {
+  const match = /^data:[^;]+;base64,(.+)$/.exec(dataUrl || '');
+  if (!match) return null;
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, Buffer.from(match[1], 'base64'));
+  return outPath;
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    version: '3.0.0',
+    phase: activePhase,
+    lowRamSequentialLock: true
+  });
+});
+
+app.post('/api/flow/pause', (_req, res) => {
+  flow.pause();
+  res.json({ ok: true, paused: true });
+});
+
+app.post('/api/flow/resume', (_req, res) => {
+  flow.resume();
+  res.json({ ok: true, paused: false });
+});
+
+app.post('/api/flow/queue-scene', async (req, res) => {
+  if (activePhase === 'PHASE_3_FFMPEG') {
+    return res.status(409).json({ error: 'FFmpeg encoding is active. Sequential lock prevents concurrent Flow AI.' });
+  }
+  const { projectId, scene } = req.body;
+  if (!projectId || !scene) {
+    return res.status(400).json({ error: 'projectId and scene are required' });
+  }
+  const projectDir = path.join(PROJECTS_ROOT, projectId);
+  activePhase = 'PHASE_2_FLOW_AI';
+  res.json({ status: 'queued', sceneNumber: scene.sceneNumber });
+
+  try {
+    await flow.generateSceneClip({ scene, projectDir });
+  } catch (err) {
+    broadcast('error', `Scene #${scene.sceneNumber} failed: ${err.message}`);
+  } finally {
+    await flow.disconnect();
+    activePhase = 'IDLE';
+  }
+});
+
+/**
+ * Mode 1: Long Movie Autopilot (Sequential 8GB-RAM Safe Phases)
+ */
+app.post('/api/autopilot/movie-run', async (req, res) => {
+  if (activePhase !== 'IDLE') {
+    return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
+  }
+  const { projectId, aspectRatio = '16:9', burnSubtitles = false, srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
+  if (!projectId || !scenes.length) {
+    return res.status(400).json({ error: 'projectId and scenes are required' });
+  }
+
+  const jobId = `job_${Date.now()}`;
+  const projectDir = path.join(PROJECTS_ROOT, projectId);
+  fs.mkdirSync(projectDir, { recursive: true });
+  res.json({ status: 'started', jobId });
+
+  (async () => {
+    try {
+      // PHASE 1: Save & scan all audio files
+      activePhase = 'PHASE_1_AUDIO';
+      broadcast('phase', 'Phase 1: Scanning Audio-First durations via ffprobe...');
+      const savedAudioPaths = [];
+      for (const [beatId, dataUrl] of Object.entries(audioFiles)) {
+        const p = decodeDataUrlToFile(dataUrl, path.join(projectDir, 'audio', `${beatId}.wav`));
+        if (p) {
+          const dur = await probeAudioDuration(p).catch(() => 0);
+          broadcast('audio', `${beatId} measured duration: ${dur}s`);
+          savedAudioPaths.push(p);
+        }
+      }
+      const srtPath = path.join(projectDir, 'subtitles.srt');
+      if (srtContent) fs.writeFileSync(srtPath, srtContent, 'utf-8');
+
+      const refPaths = [];
+      for (const [refId, dataUrl] of Object.entries(refImages)) {
+        const p = decodeDataUrlToFile(dataUrl, path.join(projectDir, 'refs', `${refId}.png`));
+        if (p) refPaths.push(p);
+      }
+
+      // PHASE 2: Flow AI generation & Last-Frame Extraction
+      activePhase = 'PHASE_2_FLOW_AI';
+      broadcast('phase', `Phase 2: Generating ${scenes.length} clips in Google Flow AI...`);
+      const clipMapByPart = {};
+      let prevLastFrame = null;
+
+      for (const sc of scenes) {
+        const result = await flow.generateSceneClip({
+          scene: sc,
+          projectDir,
+          refImagePaths: refPaths,
+          lastFramePath: prevLastFrame,
+          aspectRatio
+        });
+        prevLastFrame = result.lastFramePath || prevLastFrame;
+        const partNum = sc.partNumber || 1;
+        clipMapByPart[partNum] = clipMapByPart[partNum] || [];
+        if (result.videoPath) clipMapByPart[partNum].push(result.videoPath);
+      }
+
+      // Release Chrome CDP before starting FFmpeg!
+      await flow.disconnect();
+
+      // PHASE 3: Sequential Low-RAM FFmpeg Assembly
+      activePhase = 'PHASE_3_FFMPEG';
+      broadcast('phase', 'Phase 3: Running low-RAM FFmpeg Part-by-Part assembly...');
+      const partFinals = [];
+      for (const [partNum, clips] of Object.entries(clipMapByPart)) {
+        const out = await assemblePart({
+          projectDir,
+          partNumber: Number(partNum),
+          clipPaths: clips,
+          narrationAudioPaths: savedAudioPaths,
+          srtPath,
+          burnSubtitles,
+          logger: (m) => broadcast('ffmpeg', m)
+        });
+        partFinals.push(out);
+      }
+
+      if (partFinals.length > 1) {
+        await mergeAllParts({ projectDir, partFiles: partFinals, logger: (m) => broadcast('ffmpeg', m) });
+      }
+      broadcast('done', 'Movie Autopilot complete!');
+    } catch (err) {
+      broadcast('error', `Movie Autopilot error: ${err.message}`);
+    } finally {
+      await flow.disconnect();
+      activePhase = 'IDLE';
+    }
+  })();
+});
+
+/**
+ * Mode 2: Daily Hands-Free Video Factory
+ */
+app.post('/api/autopilot/daily-run', async (req, res) => {
+  if (activePhase !== 'IDLE') {
+    return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
+  }
+  const { privacyStatus = 'private', telegramBotToken, telegramChatId, n8nWebhookUrl } = req.body || {};
+  res.json({ status: 'started', mode: 'daily-hands-free-factory', privacyStatus });
+
+  (async () => {
+    try {
+      const trendsPath = path.resolve('../frontend/public/data/daily_trends.json');
+      if (!fs.existsSync(trendsPath)) {
+        throw new Error('daily_trends.json not found. Run daily-trend-research workflow first.');
+      }
+      const trends = JSON.parse(fs.readFileSync(trendsPath, 'utf-8'));
+      const topTopic = trends?.topics?.[0];
+      if (!topTopic) throw new Error('No topics found in daily_trends.json');
+
+      broadcast('daily', `Picked #1 daily outlier: ${topTopic.movieConceptTitle || topTopic.sourceTitle}`);
+
+      if (n8nWebhookUrl) {
+        await fetch(n8nWebhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event: 'daily_factory_started', topic: topTopic })
+        }).catch(() => {});
+      }
+
+      if (telegramBotToken && telegramChatId) {
+        await fetch(`https://api.telegram.org/bot${telegramBotToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: telegramChatId,
+            text: `AI Cinema Daily Factory triggered for: ${topTopic.movieConceptTitle || topTopic.sourceTitle} (Draft: ${privacyStatus})`
+          })
+        }).catch(() => {});
+      }
+    } catch (err) {
+      broadcast('error', `Daily Factory error: ${err.message}`);
+    } finally {
+      activePhase = 'IDLE';
+    }
+  })();
+});
+
+/**
+ * YouTube OAuth2 & Private/Unlisted Draft Uploader
+ */
+app.get('/api/youtube/auth-url', (_req, res) => {
+  try {
+    const auth = getOAuthClient();
+    const url = auth.generateAuthUrl({
+      access_type: 'offline',
+      scope: ['https://www.googleapis.com/auth/youtube.upload']
+    });
+    res.json({ url });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/oauth2callback', async (req, res) => {
+  try {
+    const auth = getOAuthClient();
+    const { tokens } = await auth.getToken(String(req.query.code || ''));
+    fs.writeFileSync(path.resolve('oauth-tokens.json'), JSON.stringify(tokens, null, 2));
+    res.send('YouTube OAuth authorized! You may close this tab and return to AI Cinema Studio.');
+  } catch (err) {
+    res.status(500).send(`OAuth error: ${err.message}`);
+  }
+});
+
+app.post('/api/youtube/upload-draft', async (req, res) => {
+  try {
+    const { projectId, title, description, tags, privacyStatus = 'private' } = req.body;
+    const outputDir = path.join(PROJECTS_ROOT, projectId, 'output');
+    const movieFinal = path.join(outputDir, 'movie_final.mp4');
+    const part1Final = path.join(outputDir, 'part_1_final.mp4');
+    const videoPath = fs.existsSync(movieFinal) ? movieFinal : part1Final;
+
+    const result = await uploadYouTubeDraft({
+      videoPath,
+      title,
+      description,
+      tags,
+      privacyStatus,
+      logger: (m) => broadcast('youtube', m)
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`Universal AI Cinema Bridge Server running at http://localhost:${PORT}`);
+});

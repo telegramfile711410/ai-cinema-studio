@@ -1,0 +1,513 @@
+import { loadSettings } from '../db/settingsStore';
+import { buildCinemaDirectorDirective, GENRE_RULEBOOKS } from '../presets/cinemaPresets';
+
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Call Gemini generateContent with strict JSON output and exponential backoff on HTTP 429.
+ */
+export async function callGeminiJson({
+  prompt,
+  systemInstruction,
+  responseSchema,
+  modelOverride,
+  signal,
+  maxRetries = 5,
+  onRetry
+}) {
+  const settings = loadSettings();
+  const apiKey = settings.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is missing. Please add it in Settings.');
+  }
+
+  const modelId = modelOverride || settings.GEMINI_MODEL_ID || 'gemini-2.5-flash';
+  const url = `${GEMINI_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const generationConfig = {
+    responseMimeType: 'application/json',
+    temperature: 0.7
+  };
+  if (responseSchema) {
+    generationConfig.responseSchema = responseSchema;
+  }
+
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig
+  };
+  if (systemInstruction) {
+    body.systemInstruction = { parts: [{ text: systemInstruction }] };
+  }
+
+  let attempt = 0;
+  while (true) {
+    if (signal?.aborted) {
+      throw new DOMException('Paused or aborted by user', 'AbortError');
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal
+    });
+
+    if (res.status === 429 || res.status === 503) {
+      attempt += 1;
+      if (attempt > maxRetries) {
+        const errText = await res.text();
+        throw new Error(`Gemini rate limit (${res.status}) exceeded after ${maxRetries} retries: ${errText}`);
+      }
+      const backoffMs = Math.min(32000, 1500 * Math.pow(2, attempt - 1)) + Math.floor(Math.random() * 500);
+      onRetry?.({ attempt, maxRetries, waitMs: backoffMs, status: res.status });
+      await sleep(backoffMs);
+      continue;
+    }
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Gemini API Error (${res.status}): ${errText}`);
+    }
+
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) {
+      throw new Error('Gemini returned an empty response.');
+    }
+
+    try {
+      return JSON.parse(rawText);
+    } catch {
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      return JSON.parse(cleaned);
+    }
+  }
+}
+
+/**
+ * Compute modular Parts (~10-12 min per Part) for 5-120 min movies.
+ */
+export function computeMovieParts(durationMinutes) {
+  const mins = Math.max(1, Math.min(120, Number(durationMinutes) || 10));
+  if (mins <= 12) {
+    return [{ partNumber: 1, title: 'Part 1: Complete Film', targetMinutes: mins }];
+  }
+  const partCount = Math.ceil(mins / 11);
+  const perPart = +(mins / partCount).toFixed(1);
+  return Array.from({ length: partCount }, (_, idx) => ({
+    partNumber: idx + 1,
+    title: `Part ${idx + 1}`,
+    targetMinutes: perPart
+  }));
+}
+
+export function getLanguageInstruction(uiLang) {
+  return uiLang === 'en'
+    ? 'Write all creative planning, story explanations, and narration in English.'
+    : 'Write all creative planning, story explanations, and narrator voice-over in natural, evocative Bengali (বাংলা). However, ALL imagePrompt, i2vPrompt, referenceImagePrompt, and thumbnailPrompt fields MUST ALWAYS be written in copy-ready, professional English.';
+}
+
+/**
+ * STAGE 1: Project Understanding & Story Concept
+ */
+export async function generateStage1Concept(project, uiLang, signal) {
+  const rulebook = GENRE_RULEBOOKS[project.genre] || GENRE_RULEBOOKS['Hollywood Sci-Fi'];
+  const prompt = `Create Stage 1 (Project Understanding & Story Concept) for a ${project.durationMinutes}-minute ${project.genre} film.
+Target Aspect Ratio: ${project.aspectRatio}
+Target Video Platform: ${project.targetPlatform}
+Visual Mode: ${rulebook.visualMode}
+Seed Idea / Topic: ${project.seedTopic || project.title || 'Original cinematic epic'}
+${getLanguageInstruction(uiLang)}
+
+Return strict JSON with keys:
+{
+  "title": "string",
+  "logline": "string",
+  "openingHook": "string",
+  "centralConflict": "string",
+  "emotionalCore": "string",
+  "cinematicDirection": "string"
+}`;
+
+  return callGeminiJson({ prompt, signal });
+}
+
+/**
+ * STAGE 2: Full Story Architecture
+ */
+export async function generateStage2Architecture(project, uiLang, signal) {
+  const parts = computeMovieParts(project.durationMinutes);
+  const prompt = `Create Stage 2 (Full Story Architecture) for:
+Title: ${project.stage1?.title || project.title}
+Genre: ${project.genre}
+Duration: ${project.durationMinutes} minutes split into ${parts.length} Part(s).
+Logline: ${project.stage1?.logline}
+Central Conflict: ${project.stage1?.centralConflict}
+${getLanguageInstruction(uiLang)}
+
+Return strict JSON:
+{
+  "premise": "string",
+  "characterArcs": ["string"],
+  "twists": ["string"],
+  "climax": "string",
+  "resolution": "string",
+  "acts": [
+    {
+      "partNumber": 1,
+      "title": "string",
+      "summary": "string",
+      "endingHook": "string"
+    }
+  ]
+}`;
+  return callGeminiJson({ prompt, signal });
+}
+
+/**
+ * STAGE 3: Character, Creature & World Bible (Lockable)
+ */
+export async function generateStage3Bible(project, uiLang, signal) {
+  const rulebook = GENRE_RULEBOOKS[project.genre] || GENRE_RULEBOOKS['Hollywood Sci-Fi'];
+  const prompt = `Create Stage 3 (Character, Creature & World Bible) for "${project.stage1?.title || project.title}" (${project.genre}).
+Story Premise: ${project.stage2?.premise}
+Genre Rulebook: ${rulebook.lightingPromptRule} ${rulebook.framingPromptRule}
+${getLanguageInstruction(uiLang)}
+
+IMPORTANT: All "referenceImagePrompt" and "facialLockAnchor" and "outfitLockAnchor" fields MUST be in detailed English so they can be injected verbatim into downstream image/video prompts for strict Facial & Identity Lock.
+
+Return strict JSON:
+{
+  "characters": [
+    {
+      "id": "CHAR_01",
+      "name": "string",
+      "age": "string",
+      "facialStructure": "exact English description of face, eyes, eyebrows, nose, jawline, hair",
+      "bodyProportions": "string",
+      "exactOutfit": "exact English description of outfit, jewelry, props",
+      "personality": "string",
+      "voiceStyle": "string",
+      "referenceImagePrompt": "Full English T2I character sheet prompt with neutral studio/cinematic lighting"
+    }
+  ],
+  "creatures": [
+    {
+      "id": "CREATURE_01",
+      "name": "string",
+      "anatomy": "exact English description",
+      "referenceImagePrompt": "English T2I prompt"
+    }
+  ],
+  "worlds": [
+    {
+      "id": "WORLD_01",
+      "name": "string",
+      "atmosphere": "string",
+      "architectureAndProps": "exact English description",
+      "referenceImagePrompt": "English T2I establishing environment prompt"
+    }
+  ]
+}`;
+  return callGeminiJson({ prompt, signal });
+}
+
+/**
+ * STAGE 4: Audio-First Narration, Dialogue & Beat Timing
+ */
+export async function generateStage4AudioBeats(project, partNumber, uiLang, signal) {
+  const act = project.stage2?.acts?.find((a) => a.partNumber === partNumber) || {
+    partNumber,
+    title: `Part ${partNumber}`,
+    summary: project.stage2?.premise || ''
+  };
+
+  const targetBeats = Math.max(4, Math.min(12, Math.round((project.durationMinutes <= 6 ? project.durationMinutes : 10) * 1.2)));
+
+  const prompt = `Create Stage 4 (Audio-First Narration, Dialogue & Beat Timing) for ${act.title}.
+Summary: ${act.summary}
+Characters: ${(project.stage3?.characters || []).map((c) => `${c.id} (${c.name})`).join(', ')}
+${getLanguageInstruction(uiLang)}
+
+Generate ${targetBeats} sequential narrative audio beats. Each beat will be spoken/voiced BEFORE video clips are generated, and its exact audio duration will determine how many 7.5-second video clips are needed.
+
+Return strict JSON:
+{
+  "partNumber": ${partNumber},
+  "beats": [
+    {
+      "beatId": "BEAT_P${partNumber}_01",
+      "speaker": "Narrator or CHAR_01",
+      "narrationText": "Exact spoken narration or dialogue in ${uiLang === 'en' ? 'English' : 'Bengali'}",
+      "bgmCue": "e.g. Deep atmospheric synth drone / Bansuri flute solo",
+      "sfxCue": "e.g. Distant thunder, temple bells, airlock hiss",
+      "estimatedSeconds": 15
+    }
+  ]
+}`;
+  return callGeminiJson({ prompt, signal });
+}
+
+/**
+ * Build locked identity anchor string from Stage 3 Bible.
+ */
+export function buildBibleLockContext(stage3) {
+  if (!stage3) return '';
+  const chars = (stage3.characters || [])
+    .map((c) => `[${c.id} ${c.name}: Face=${c.facialStructure}; Outfit=${c.exactOutfit}]`)
+    .join(' ');
+  const worlds = (stage3.worlds || [])
+    .map((w) => `[${w.id} ${w.name}: ${w.architectureAndProps}]`)
+    .join(' ');
+  return `LOCKED IDENTITY & WORLD ANCHORS: ${chars} ${worlds}`.trim();
+}
+
+/**
+ * STAGE 5, 6 & 7: Batched Cinematic Scene Planning + T2I + 9-Point I2V Generation
+ * Enforces 5-8 scenes per API call, chaining continuityState & plannedExitState.
+ */
+export async function generateBatchedScenes({
+  project,
+  partNumber,
+  beats,
+  uiLang,
+  signal,
+  onBatchProgress,
+  onRetry,
+  existingScenes = [],
+  existingContinuity = null
+}) {
+  // Expand beats into clip slots based on measured/estimated duration (~7.5s per clip)
+  const clipSlots = [];
+  for (const beat of beats) {
+    const clipCount = Math.max(1, beat.requiredClips || Math.ceil((beat.measuredDuration || beat.estimatedSeconds || 8) / 7.5));
+    for (let c = 0; c < clipCount; c++) {
+      clipSlots.push({
+        beatId: beat.beatId,
+        clipIndexInBeat: c + 1,
+        totalClipsInBeat: clipCount,
+        narrationSummary: beat.narrationText,
+        bgmCue: beat.bgmCue,
+        sfxCue: beat.sfxCue,
+        targetClipSeconds: +((beat.measuredDuration || beat.estimatedSeconds || 8) / clipCount).toFixed(1)
+      });
+    }
+  }
+
+  const BATCH_SIZE = 6; // Strictly within 5-8 scenes per Gemini API call
+  const allScenes = [...existingScenes];
+  let continuityState = existingContinuity || {
+    characterInjuriesOrCondition: 'Uninjured, initial state',
+    activePropsAndObjects: [],
+    timeOfDay: 'Opening hour',
+    weather: 'Clear / Atmospheric',
+    lighting: 'Base genre lighting',
+    unresolvedMysteries: []
+  };
+  let previousExitState =
+    allScenes.length > 0 ? allScenes[allScenes.length - 1].plannedExitState : 'Opening establishing frame of the film.';
+
+  const startIndex = allScenes.length;
+  const director = buildCinemaDirectorDirective(project.cinemaDefaults, project.genre);
+  const bibleLock = buildBibleLockContext(project.stage3);
+
+  for (let i = startIndex; i < clipSlots.length; i += BATCH_SIZE) {
+    if (signal?.aborted) {
+      throw new DOMException('Paused by user', 'AbortError');
+    }
+
+    const slice = clipSlots.slice(i, i + BATCH_SIZE);
+    const batchNum = Math.floor(i / BATCH_SIZE) + 1;
+    const totalBatches = Math.ceil(clipSlots.length / BATCH_SIZE);
+
+    onBatchProgress?.({
+      batchNum,
+      totalBatches,
+      completedScenes: allScenes.length,
+      totalScenes: clipSlots.length
+    });
+
+    const prompt = `Generate Cinematic Scenes, English T2I Image Prompts, and 9-Point Rule English I2V Prompts for Part ${partNumber}, Batch ${batchNum}/${totalBatches}.
+
+PROJECT: ${project.stage1?.title || project.title} (${project.genre}, ${project.aspectRatio}, Platform: ${project.targetPlatform})
+${bibleLock}
+
+CINEMA DIRECTOR DEFAULTS:
+- Camera Movement: ${director.camera}
+- Lens/Format: ${director.lens}
+- Motion Intensity: ${director.motionLabel}
+- Lighting Rulebook: ${director.lightingRule}
+- Framing Rulebook: ${director.framingRule}
+- Avoid: ${director.negativeAvoid}
+
+PREVIOUS SCENE EXIT STATE: ${previousExitState}
+CURRENT CONTINUITY STATE JSON: ${JSON.stringify(continuityState)}
+
+AUDIO-SYNCED CLIP SLOTS TO GENERATE (${slice.length} scenes):
+${slice
+  .map(
+    (s, idx) =>
+      `Scene ${i + idx + 1} (Beat ${s.beatId}, Clip ${s.clipIndexInBeat}/${s.totalClipsInBeat}, ~${s.targetClipSeconds}s): Context="${s.narrationSummary}" | BGM="${s.bgmCue}" | SFX="${s.sfxCue}"`
+  )
+  .join('\n')}
+
+STRICT RULES:
+1. ${getLanguageInstruction(uiLang)}
+2. STRICT SEPARATION RULE: NEVER put spoken narrator voice-over or dialogue text inside "imagePrompt" or "i2vPrompt".
+3. MANDATORY 9-POINT I2V RULE: Every "i2vPrompt" MUST clearly specify: (1) Starting frame, (2) Subject starting position, (3) Facing direction, (4) Single primary action ONLY (never mix unrelated actions), (5) Movement direction, (6) Higgsfield camera movement & lens, (7) Environmental movement, (8) Ending frame, (9) Continuity link.
+4. Inject locked character facialStructure and exactOutfit into every prompt where that character appears.
+
+Return strict JSON:
+{
+  "scenes": [
+    {
+      "sceneNumber": ${i + 1},
+      "beatId": "string",
+      "durationSeconds": 7.5,
+      "locationId": "WORLD_01",
+      "activeCharacters": ["CHAR_01"],
+      "bengaliExplanation": "Creative explanation of visual action, mood, and emotion",
+      "cameraMovement": "${director.camera}",
+      "lensFormat": "${director.lens}",
+      "lightingNote": "string",
+      "transition": "Cut / Match Cut / Dissolve",
+      "imagePrompt": "Copy-ready English T2I prompt including locked character traits, genre lighting, lens, and composition",
+      "i2vPrompt": "Copy-ready English 9-Point Image-to-Video prompt with single primary action",
+      "plannedExitState": "Exact visual state and position at the last frame of this clip"
+    }
+  ],
+  "updatedContinuityState": {
+    "characterInjuriesOrCondition": "string",
+    "activePropsAndObjects": ["string"],
+    "timeOfDay": "string",
+    "weather": "string",
+    "lighting": "string",
+    "unresolvedMysteries": ["string"]
+  }
+}`;
+
+    const result = await callGeminiJson({ prompt, signal, onRetry });
+    const batchScenes = Array.isArray(result?.scenes) ? result.scenes : [];
+    for (let j = 0; j < batchScenes.length; j++) {
+      const sc = batchScenes[j];
+      const slot = slice[j];
+      allScenes.push({
+        ...sc,
+        sceneNumber: i + j + 1,
+        partNumber,
+        beatId: sc.beatId || slot?.beatId,
+        bgmCue: slot?.bgmCue || '',
+        sfxCue: slot?.sfxCue || '',
+        durationSeconds: sc.durationSeconds || slot?.targetClipSeconds || 7.5
+      });
+    }
+
+    if (result?.updatedContinuityState) {
+      continuityState = result.updatedContinuityState;
+    }
+    if (allScenes.length > 0) {
+      previousExitState = allScenes[allScenes.length - 1].plannedExitState || previousExitState;
+    }
+  }
+
+  return { scenes: allScenes, continuityState };
+}
+
+/**
+ * STAGE 8: YouTube SEO Kit & Editing Plan
+ */
+export async function generateStage8SeoAndPlan(project, uiLang, signal) {
+  const prompt = `Create Stage 8 (YouTube Packaging & SEO Kit + Part-by-Part Editing Plan) for:
+Title: ${project.stage1?.title || project.title}
+Genre: ${project.genre}
+Duration: ${project.durationMinutes} minutes
+Logline: ${project.stage1?.logline}
+Acts: ${JSON.stringify(project.stage2?.acts || [])}
+${getLanguageInstruction(uiLang)}
+
+Return strict JSON:
+{
+  "titleOptions": ["3 high-CTR YouTube titles"],
+  "description": "Full SEO YouTube description with chapter timestamps",
+  "tags": ["15 relevant YouTube tags"],
+  "thumbnailPrompt": "Detailed English T2I prompt for a viral high-CTR cinema thumbnail (no text clutter, dramatic lighting)",
+  "editingPlan": ["Part-by-part assembly & pacing notes"],
+  "qcChecklist": ["Final quality control checks"]
+}`;
+  return callGeminiJson({ prompt, signal });
+}
+
+/**
+ * STAGE 9: Single-Scene Revision & Troubleshooting
+ */
+export async function reviseSingleScene({ project, scene, issueDescription, uiLang, signal }) {
+  const bibleLock = buildBibleLockContext(project.stage3);
+  const director = buildCinemaDirectorDirective(project.cinemaDefaults, project.genre);
+
+  const prompt = `Revise ONLY Scene #${scene.sceneNumber} to fix this issue: "${issueDescription}".
+Keep all locked Character/World Bible traits and continuity intact, and simplify the primary action to prevent morphing or face drift.
+
+${bibleLock}
+Genre Lighting: ${director.lightingRule}
+Original Scene: ${JSON.stringify(scene)}
+${getLanguageInstruction(uiLang)}
+
+Return strict JSON for the single revised scene:
+{
+  "sceneNumber": ${scene.sceneNumber},
+  "bengaliExplanation": "string",
+  "cameraMovement": "string",
+  "lensFormat": "string",
+  "lightingNote": "string",
+  "imagePrompt": "English T2I prompt",
+  "i2vPrompt": "Simplified 9-Point English I2V prompt with single clear action",
+  "plannedExitState": "string"
+}`;
+  return callGeminiJson({ prompt, signal });
+}
+
+/**
+ * Automated Client-Side QC Validator for Stage 7 I2V Prompts.
+ * Flags warnings if narrator speech leaked, locked traits are missing, or multiple conflicting actions exist.
+ */
+export function validateScenePromptQC(scene, project) {
+  const warnings = [];
+  const i2v = (scene.i2vPrompt || '').toLowerCase();
+  const img = (scene.imagePrompt || '').toLowerCase();
+
+  // 1. Check narrator speech leak
+  if (
+    /\b(narrator says|voiceover|voice-over|speaks the line|narration:)\b/i.test(scene.i2vPrompt || '') ||
+    /["“].{15,}["”]/.test(scene.i2vPrompt || '')
+  ) {
+    warnings.push('Narrator speech or dialogue quote detected inside video prompt (Strict Separation Rule violation).');
+  }
+
+  // 2. Check locked character traits
+  const activeIds = scene.activeCharacters || [];
+  const chars = project?.stage3?.characters || [];
+  for (const cid of activeIds) {
+    const ch = chars.find((c) => c.id === cid);
+    if (ch && ch.name) {
+      const outfitWord = (ch.exactOutfit || '').split(/\s+/).find((w) => w.length > 4)?.toLowerCase();
+      if (outfitWord && !i2v.includes(outfitWord) && !img.includes(outfitWord)) {
+        warnings.push(`Locked outfit anchor for ${ch.id} (${ch.name}) may be missing from prompt.`);
+      }
+    }
+  }
+
+  // 3. Check multiple conflicting actions
+  const actionConnectors = (i2v.match(/\b(and then|while also|simultaneously|afterwards|meanwhile)\b/g) || []).length;
+  if (actionConnectors >= 2) {
+    warnings.push('Multiple chained actions detected in one clip; simplify to 1 primary action per 9-Point Rule.');
+  }
+
+  if (!scene.plannedExitState || scene.plannedExitState.trim().length < 8) {
+    warnings.push('Missing detailed plannedExitState for Scene N+1 continuity.');
+  }
+
+  return warnings;
+}

@@ -1,0 +1,29 @@
+{
+  "generatedAt": "2026-12-16T00:00:00Z",
+  "topics": [
+    {
+      "videoId": "seed_001",
+      "sourceTitle": "The Untold Secret of Kailash Temple's Monolithic Architecture",
+      "channelTitle": "Ancient Mysteries Lab",
+      "views": 420000,
+      "subscribers": 45000,
+      "outlierScore": 9.33,
+      "genre": "Hindu Mythology",
+      "suggestedDurationMin": 12,
+      "movieConceptTitle": "Kailash: Carved From Heaven Downward",
+      "viralHook": "A cinematic journey into the impossible top-down monolithic engineering and divine lore of Mount Kailash."
+    },
+    {
+      "videoId": "seed_002",
+      "sourceTitle": "Last Signal From Europa Station - Deep Space Survival",
+      "channelTitle": "Orbital Cinema",
+      "views": 310000,
+      "subscribers": 52000,
+      "outlierScore": 5.96,
+      "genre": "Hollywood Sci-Fi",
+      "suggestedDurationMin": 10,
+      "movieConceptTitle": "Sub-Zero Signal: Europa",
+      "viralHook": "When an ice-drilling crew beneath Europa's crust intercepts a rhythmic pulse, oxygen isn't their only problem."
+    }
+  ]
+}
