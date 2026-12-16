@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { FileText, Download, Copy, Check, Youtube } from 'lucide-react';
+import { FileText, Download, Copy, Check, Youtube, Sparkles } from 'lucide-react';
 import { generateSrtFromBeats } from '../services/audioService';
 import { downloadSeoKit, downloadSrtSubtitles } from '../services/bridgeClient';
+import { buildPollinationsImageUrl } from '../services/freeMediaService';
 
 export default function YouTubeSEOKit({ project, onUpdateProject }) {
   const [copied, setCopied] = useState('');
+  const [thumbUrl, setThumbUrl] = useState('');
   const seo = project.stage8 || {};
   const srtPreview = project.srtContent || generateSrtFromBeats(project.audioBeats || []);
 
@@ -21,10 +23,10 @@ export default function YouTubeSEOKit({ project, onUpdateProject }) {
           <Youtube className="h-5 w-5 text-red-500" />
           <div>
             <h3 className="text-sm font-semibold text-white">Stage 8: Subtitles (.srt), YouTube SEO Kit & Editing Plan</h3>
-            <p className="text-xs text-zinc-400">Auto-generated from Stage 4 Audio-First beats.</p>
+            <p className="text-xs text-zinc-400">Auto-generated from Stage 4 Audio-First beats + free Pollinations thumbnail.</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 rounded-lg border border-cinema-border bg-cinema-card px-3 py-1.5 text-xs text-zinc-200">
             <input
               type="checkbox"
@@ -80,10 +82,25 @@ export default function YouTubeSEOKit({ project, onUpdateProject }) {
             />
           </div>
           <div>
-            <div className="mb-1 text-xs text-zinc-400">Thumbnail Image Prompt (English)</div>
+            <div className="mb-1 flex items-center justify-between text-xs text-zinc-400">
+              <span>Thumbnail Image Prompt (English)</span>
+              {seo.thumbnailPrompt && (
+                <button
+                  onClick={() => setThumbUrl(buildPollinationsImageUrl(seo.thumbnailPrompt, { width: 1280, height: 720 }))}
+                  className="flex items-center gap-1 rounded bg-cinema-cyan/20 px-2 py-0.5 text-[11px] font-semibold text-cinema-cyan hover:bg-cinema-cyan/30"
+                >
+                  <Sparkles className="h-3 w-3" /> Generate Free Thumbnail
+                </button>
+              )}
+            </div>
             <div className="rounded-lg border border-cinema-border bg-cinema-bg p-2.5 text-xs text-zinc-200">
               {seo.thumbnailPrompt || 'Generate Stage 8 first.'}
             </div>
+            {thumbUrl && (
+              <div className="mt-2 space-y-1">
+                <img src={thumbUrl} alt="Free AI Thumbnail" className="w-full rounded-lg border border-cinema-border object-cover" />
+              </div>
+            )}
           </div>
         </div>
 

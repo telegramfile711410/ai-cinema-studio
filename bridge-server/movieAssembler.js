@@ -5,9 +5,14 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Scan audio file duration using ffprobe.
- */
+const COLOR_GRADE_FILTERS = {
+  none: null,
+  'teal-amber': 'eq=contrast=1.08:saturation=1.12,colorbalance=rs=-0.04:gs=0.0:bs=0.06:rh=0.05:gh=0.01:bh=-0.05',
+  'golden-myth': 'eq=contrast=1.1:saturation=1.18,colorbalance=rs=0.06:gs=0.02:bs=-0.06:rh=0.08:gh=0.04:bh=-0.04',
+  'noir-thriller': 'eq=contrast=1.22:brightness=-0.04:saturation=0.72',
+  'ghibli-warm': 'eq=contrast=1.04:saturation=1.25:brightness=0.03'
+};
+
 export async function probeAudioDuration(audioPath) {
   const { stdout } = await execFileAsync('ffprobe', [
     '-v',
@@ -22,9 +27,29 @@ export async function probeAudioDuration(audioPath) {
 }
 
 /**
- * Assemble a Part using low-RAM FFmpeg concat demuxer (-f concat -safe 0),
- * mixing narration audio, optional ducked BGM, and optional .srt burn-in.
+ * Turn a static image (e.g. Pollinations / NASA / Wikimedia) into a smooth Ken Burns zoom-in clip.
  */
+export async function imageToKenBurnsClip({ imagePath, outClipPath, durationSeconds = 7.5, width = 1280, height = 720 }) {
+  const frames = Math.max(25, Math.round(durationSeconds * 25));
+  await execFileAsync('ffmpeg', [
+    '-y',
+    '-loop',
+    '1',
+    '-i',
+    imagePath,
+    '-vf',
+    `scale=1920:-2,zoompan=z='min(zoom+0.0012,1.18)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${width}x${height},fps=25`,
+    '-t',
+    String(durationSeconds),
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    outClipPath
+  ]);
+  return outClipPath;
+}
+
 export async function assemblePart({
   projectDir,
   partNumber,
@@ -33,6 +58,7 @@ export async function assemblePart({
   bgmPath = null,
   srtPath = null,
   burnSubtitles = false,
+  colorGrade = 'none',
   logger = console.log
 }) {
   const outputDir = path.join(projectDir, 'output');
@@ -43,7 +69,6 @@ export async function assemblePart({
     throw new Error(`No video clips found for Part ${partNumber}`);
   }
 
-  // 1. Write concat list for video clips
   const concatTxt = path.join(outputDir, `part_${partNumber}_clips.txt`);
   fs.writeFileSync(
     concatTxt,
@@ -55,7 +80,6 @@ export async function assemblePart({
   await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatTxt, '-c', 'copy', rawVideoPath]);
   logger(`Part ${partNumber}: concatenated ${validClips.length} clips (low-RAM copy).`);
 
-  // 2. Concatenate narration audio beats if present
   let mergedAudioPath = null;
   const validAudios = narrationAudioPaths.filter((p) => p && fs.existsSync(p));
   if (validAudios.length > 0) {
@@ -82,16 +106,23 @@ export async function assemblePart({
     ]);
   }
 
-  // 3. Final Part mux (with optional ducked BGM and .srt burn-in)
   const finalPartPath = path.join(outputDir, `part_${partNumber}_final.mp4`);
   const args = ['-y', '-i', rawVideoPath];
 
   if (mergedAudioPath) args.push('-i', mergedAudioPath);
   if (bgmPath && fs.existsSync(bgmPath)) args.push('-i', bgmPath);
 
+  const vfFilters = [];
+  if (COLOR_GRADE_FILTERS[colorGrade]) {
+    vfFilters.push(COLOR_GRADE_FILTERS[colorGrade]);
+  }
   if (burnSubtitles && srtPath && fs.existsSync(srtPath)) {
     const escapedSrt = path.resolve(srtPath).replace(/\\/g, '/').replace(/:/g, '\\:');
-    args.push('-vf', `subtitles='${escapedSrt}'`);
+    vfFilters.push(`subtitles='${escapedSrt}'`);
+  }
+
+  if (vfFilters.length > 0) {
+    args.push('-vf', vfFilters.join(','));
     args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21');
   } else {
     args.push('-c:v', 'copy');
@@ -114,13 +145,10 @@ export async function assemblePart({
 
   args.push(finalPartPath);
   await execFileAsync('ffmpeg', args);
-  logger(`Part ${partNumber} rendered -> ${finalPartPath}`);
+  logger(`Part ${partNumber} rendered (grade: ${colorGrade}) -> ${finalPartPath}`);
   return finalPartPath;
 }
 
-/**
- * Lossless final merge of all Part MP4s for 2-hour movies.
- */
 export async function mergeAllParts({ projectDir, partFiles, logger = console.log }) {
   const outputDir = path.join(projectDir, 'output');
   const listPath = path.join(outputDir, 'all_parts.txt');

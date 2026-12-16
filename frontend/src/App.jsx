@@ -9,7 +9,8 @@ import {
   Download,
   Upload,
   CloudUpload,
-  Globe
+  Globe,
+  Image
 } from 'lucide-react';
 import {
   exportProjectAsJson,
@@ -17,7 +18,7 @@ import {
   listProjects,
   saveProject
 } from './db/cinemaDb';
-import { loadSettings, saveSettings } from './db/settingsStore';
+import { loadSettings, saveSettings, SUPPORTED_LANGUAGES } from './db/settingsStore';
 import {
   computeMovieParts,
   generateBatchedScenes,
@@ -27,6 +28,7 @@ import {
 import { syncProjectToGitHub } from './services/githubSyncService';
 import TrendFinder from './components/TrendFinder';
 import DailyAutoTrends from './components/DailyAutoTrends';
+import FreeMediaHub from './components/FreeMediaHub';
 import NineStageStepper from './components/NineStageStepper';
 import AutopilotDashboard from './components/AutopilotDashboard';
 import SettingsModal from './components/SettingsModal';
@@ -96,10 +98,13 @@ export default function App() {
     setTab('studio');
   };
 
-  const handleToggleLang = () => {
-    const next = uiLang === 'bn' ? 'en' : 'bn';
-    setUiLang(next);
-    saveSettings({ UI_LANGUAGE: next });
+  const handleChangeLang = (code) => {
+    setUiLang(code);
+    const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === code);
+    saveSettings({
+      UI_LANGUAGE: code,
+      ...(langObj?.defaultEdgeVoice ? { EDGE_VOICE_ID: langObj.defaultEdgeVoice } : {})
+    });
   };
 
   const handleExportProject = async () => {
@@ -227,14 +232,23 @@ export default function App() {
               <Plus className="h-3.5 w-3.5" /> New
             </button>
 
-            <button
-              onClick={handleToggleLang}
-              className="flex items-center gap-1 rounded-lg border border-cinema-border bg-cinema-card px-2.5 py-1.5 text-xs text-zinc-200"
-              title="Toggle Creative Language (Bengali / English)"
+            <div
+              className="flex items-center gap-1 rounded-lg border border-cinema-border bg-cinema-card px-2 py-1 text-xs text-zinc-200"
+              title="Select Creative & Voice Language"
             >
               <Globe className="h-3.5 w-3.5 text-cinema-cyan" />
-              {uiLang === 'bn' ? 'বাংলা' : 'EN'}
-            </button>
+              <select
+                value={uiLang}
+                onChange={(e) => handleChangeLang(e.target.value)}
+                className="bg-transparent text-xs text-zinc-100 focus:outline-none"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code} className="bg-cinema-panel text-white">
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <button
               onClick={handleExportProject}
@@ -281,6 +295,7 @@ export default function App() {
             { id: 'studio', label: 'Cinema Studio (9-Stage)', icon: Clapperboard },
             { id: 'trends', label: 'YouTube Outlier Finder', icon: TrendingUp },
             { id: 'daily', label: 'Daily Auto-Research', icon: Sparkles },
+            { id: 'media', label: 'Free Media & B-Roll', icon: Image },
             { id: 'autopilot', label: 'Autopilot & Bridge', icon: Rocket }
           ].map((item) => {
             const Icon = item.icon;
@@ -312,6 +327,7 @@ export default function App() {
         )}
         {tab === 'trends' && <TrendFinder onCreateProjectFromTrend={handleNewProject} />}
         {tab === 'daily' && <DailyAutoTrends onCreateProjectFromTrend={handleNewProject} />}
+        {tab === 'media' && <FreeMediaHub />}
         {tab === 'autopilot' && activeProject && (
           <AutopilotDashboard
             project={activeProject}

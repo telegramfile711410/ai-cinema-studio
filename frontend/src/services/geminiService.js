@@ -1,12 +1,55 @@
-import { loadSettings } from '../db/settingsStore';
+import { loadSettings, SUPPORTED_LANGUAGES } from '../db/settingsStore';
 import { buildCinemaDirectorDirective, GENRE_RULEBOOKS } from '../presets/cinemaPresets';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GITHUB_MODELS_URL = 'https://models.inference.ai.azure.com/chat/completions';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function parseJsonSafe(rawText) {
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    const cleaned = String(rawText || '')
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+    return JSON.parse(cleaned);
+  }
+}
+
+async function callOpenAiCompatibleJson({ url, apiKey, model, prompt, systemInstruction, signal }) {
+  const messages = [];
+  if (systemInstruction) messages.push({ role: 'system', content: systemInstruction });
+  messages.push({ role: 'user', content: `${prompt}\n\nRespond ONLY with valid JSON.` });
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.7,
+      response_format: { type: 'json_object' }
+    }),
+    signal
+  });
+  if (!res.ok) {
+    throw new Error(`LLM API Error (${res.status}): ${await res.text()}`);
+  }
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error('Empty JSON response from LLM.');
+  return parseJsonSafe(content);
+}
+
 /**
- * Call Gemini generateContent with strict JSON output and exponential backoff on HTTP 429.
+ * Call configured LLM (Gemini default, with GitHub Models / Groq free-tier support & auto-fallback on 429).
  */
 export async function callGeminiJson({
   prompt,
@@ -18,9 +61,60 @@ export async function callGeminiJson({
   onRetry
 }) {
   const settings = loadSettings();
+  const provider = settings.LLM_PROVIDER || 'gemini';
+
+  if (provider === 'github') {
+    if (!settings.GITHUB_TOKEN?.trim()) {
+      throw new Error('GITHUB_TOKEN is required for GitHub Models. Add it in Settings.');
+    }
+    return callOpenAiCompatibleJson({
+      url: GITHUB_MODELS_URL,
+      apiKey: settings.GITHUB_TOKEN.trim(),
+      model: settings.GITHUB_MODEL_ID || 'gpt-4o-mini',
+      prompt,
+      systemInstruction,
+      signal
+    });
+  }
+
+  if (provider === 'groq') {
+    if (!settings.GROQ_API_KEY?.trim()) {
+      throw new Error('GROQ_API_KEY is required for Groq Free Tier. Add it in Settings.');
+    }
+    return callOpenAiCompatibleJson({
+      url: GROQ_URL,
+      apiKey: settings.GROQ_API_KEY.trim(),
+      model: settings.GROQ_MODEL_ID || 'llama-3.3-70b-versatile',
+      prompt,
+      systemInstruction,
+      signal
+    });
+  }
+
   const apiKey = settings.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is missing. Please add it in Settings.');
+    // Auto-fallback if user only configured GITHUB_TOKEN or GROQ_API_KEY
+    if (settings.GITHUB_TOKEN?.trim()) {
+      return callOpenAiCompatibleJson({
+        url: GITHUB_MODELS_URL,
+        apiKey: settings.GITHUB_TOKEN.trim(),
+        model: settings.GITHUB_MODEL_ID || 'gpt-4o-mini',
+        prompt,
+        systemInstruction,
+        signal
+      });
+    }
+    if (settings.GROQ_API_KEY?.trim()) {
+      return callOpenAiCompatibleJson({
+        url: GROQ_URL,
+        apiKey: settings.GROQ_API_KEY.trim(),
+        model: settings.GROQ_MODEL_ID || 'llama-3.3-70b-versatile',
+        prompt,
+        systemInstruction,
+        signal
+      });
+    }
+    throw new Error('GEMINI_API_KEY is missing. Please add it in Settings (or configure GitHub Token / Groq Key).');
   }
 
   const modelId = modelOverride || settings.GEMINI_MODEL_ID || 'gemini-2.5-flash';
@@ -58,6 +152,17 @@ export async function callGeminiJson({
     if (res.status === 429 || res.status === 503) {
       attempt += 1;
       if (attempt > maxRetries) {
+        // Fallback to GitHub Models or Groq if configured
+        if (settings.GITHUB_TOKEN?.trim()) {
+          return callOpenAiCompatibleJson({
+            url: GITHUB_MODELS_URL,
+            apiKey: settings.GITHUB_TOKEN.trim(),
+            model: settings.GITHUB_MODEL_ID || 'gpt-4o-mini',
+            prompt,
+            systemInstruction,
+            signal
+          });
+        }
         const errText = await res.text();
         throw new Error(`Gemini rate limit (${res.status}) exceeded after ${maxRetries} retries: ${errText}`);
       }
@@ -78,18 +183,10 @@ export async function callGeminiJson({
       throw new Error('Gemini returned an empty response.');
     }
 
-    try {
-      return JSON.parse(rawText);
-    } catch {
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      return JSON.parse(cleaned);
-    }
+    return parseJsonSafe(rawText);
   }
 }
 
-/**
- * Compute modular Parts (~10-12 min per Part) for 5-120 min movies.
- */
 export function computeMovieParts(durationMinutes) {
   const mins = Math.max(1, Math.min(120, Number(durationMinutes) || 10));
   if (mins <= 12) {
@@ -105,14 +202,13 @@ export function computeMovieParts(durationMinutes) {
 }
 
 export function getLanguageInstruction(uiLang) {
-  return uiLang === 'en'
-    ? 'Write all creative planning, story explanations, and narration in English.'
-    : 'Write all creative planning, story explanations, and narrator voice-over in natural, evocative Bengali (বাংলা). However, ALL imagePrompt, i2vPrompt, referenceImagePrompt, and thumbnailPrompt fields MUST ALWAYS be written in copy-ready, professional English.';
+  const found = SUPPORTED_LANGUAGES.find((l) => l.code === uiLang) || SUPPORTED_LANGUAGES[0];
+  if (found.code === 'en') {
+    return 'Write all creative planning, story explanations, and narration in English.';
+  }
+  return `Write all creative planning, story explanations, and narrator voice-over in ${found.geminiName}. However, ALL imagePrompt, i2vPrompt, referenceImagePrompt, and thumbnailPrompt fields MUST ALWAYS be written in copy-ready, professional English.`;
 }
 
-/**
- * STAGE 1: Project Understanding & Story Concept
- */
 export async function generateStage1Concept(project, uiLang, signal) {
   const rulebook = GENRE_RULEBOOKS[project.genre] || GENRE_RULEBOOKS['Hollywood Sci-Fi'];
   const prompt = `Create Stage 1 (Project Understanding & Story Concept) for a ${project.durationMinutes}-minute ${project.genre} film.
@@ -135,9 +231,6 @@ Return strict JSON with keys:
   return callGeminiJson({ prompt, signal });
 }
 
-/**
- * STAGE 2: Full Story Architecture
- */
 export async function generateStage2Architecture(project, uiLang, signal) {
   const parts = computeMovieParts(project.durationMinutes);
   const prompt = `Create Stage 2 (Full Story Architecture) for:
@@ -167,9 +260,6 @@ Return strict JSON:
   return callGeminiJson({ prompt, signal });
 }
 
-/**
- * STAGE 3: Character, Creature & World Bible (Lockable)
- */
 export async function generateStage3Bible(project, uiLang, signal) {
   const rulebook = GENRE_RULEBOOKS[project.genre] || GENRE_RULEBOOKS['Hollywood Sci-Fi'];
   const prompt = `Create Stage 3 (Character, Creature & World Bible) for "${project.stage1?.title || project.title}" (${project.genre}).
@@ -177,7 +267,7 @@ Story Premise: ${project.stage2?.premise}
 Genre Rulebook: ${rulebook.lightingPromptRule} ${rulebook.framingPromptRule}
 ${getLanguageInstruction(uiLang)}
 
-IMPORTANT: All "referenceImagePrompt" and "facialLockAnchor" and "outfitLockAnchor" fields MUST be in detailed English so they can be injected verbatim into downstream image/video prompts for strict Facial & Identity Lock.
+IMPORTANT: All "referenceImagePrompt" and "facialStructure" and "exactOutfit" fields MUST be in detailed English so they can be injected verbatim into downstream image/video prompts for strict Facial & Identity Lock.
 
 Return strict JSON:
 {
@@ -215,9 +305,6 @@ Return strict JSON:
   return callGeminiJson({ prompt, signal });
 }
 
-/**
- * STAGE 4: Audio-First Narration, Dialogue & Beat Timing
- */
 export async function generateStage4AudioBeats(project, partNumber, uiLang, signal) {
   const act = project.stage2?.acts?.find((a) => a.partNumber === partNumber) || {
     partNumber,
@@ -226,6 +313,7 @@ export async function generateStage4AudioBeats(project, partNumber, uiLang, sign
   };
 
   const targetBeats = Math.max(4, Math.min(12, Math.round((project.durationMinutes <= 6 ? project.durationMinutes : 10) * 1.2)));
+  const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === uiLang) || SUPPORTED_LANGUAGES[0];
 
   const prompt = `Create Stage 4 (Audio-First Narration, Dialogue & Beat Timing) for ${act.title}.
 Summary: ${act.summary}
@@ -241,7 +329,7 @@ Return strict JSON:
     {
       "beatId": "BEAT_P${partNumber}_01",
       "speaker": "Narrator or CHAR_01",
-      "narrationText": "Exact spoken narration or dialogue in ${uiLang === 'en' ? 'English' : 'Bengali'}",
+      "narrationText": "Exact spoken narration or dialogue in ${langObj.geminiName}",
       "bgmCue": "e.g. Deep atmospheric synth drone / Bansuri flute solo",
       "sfxCue": "e.g. Distant thunder, temple bells, airlock hiss",
       "estimatedSeconds": 15
@@ -251,9 +339,6 @@ Return strict JSON:
   return callGeminiJson({ prompt, signal });
 }
 
-/**
- * Build locked identity anchor string from Stage 3 Bible.
- */
 export function buildBibleLockContext(stage3) {
   if (!stage3) return '';
   const chars = (stage3.characters || [])
@@ -265,10 +350,6 @@ export function buildBibleLockContext(stage3) {
   return `LOCKED IDENTITY & WORLD ANCHORS: ${chars} ${worlds}`.trim();
 }
 
-/**
- * STAGE 5, 6 & 7: Batched Cinematic Scene Planning + T2I + 9-Point I2V Generation
- * Enforces 5-8 scenes per API call, chaining continuityState & plannedExitState.
- */
 export async function generateBatchedScenes({
   project,
   partNumber,
@@ -280,7 +361,6 @@ export async function generateBatchedScenes({
   existingScenes = [],
   existingContinuity = null
 }) {
-  // Expand beats into clip slots based on measured/estimated duration (~7.5s per clip)
   const clipSlots = [];
   for (const beat of beats) {
     const clipCount = Math.max(1, beat.requiredClips || Math.ceil((beat.measuredDuration || beat.estimatedSeconds || 8) / 7.5));
@@ -297,7 +377,7 @@ export async function generateBatchedScenes({
     }
   }
 
-  const BATCH_SIZE = 6; // Strictly within 5-8 scenes per Gemini API call
+  const BATCH_SIZE = 6;
   const allScenes = [...existingScenes];
   let continuityState = existingContinuity || {
     characterInjuriesOrCondition: 'Uninjured, initial state',
@@ -416,9 +496,6 @@ Return strict JSON:
   return { scenes: allScenes, continuityState };
 }
 
-/**
- * STAGE 8: YouTube SEO Kit & Editing Plan
- */
 export async function generateStage8SeoAndPlan(project, uiLang, signal) {
   const prompt = `Create Stage 8 (YouTube Packaging & SEO Kit + Part-by-Part Editing Plan) for:
 Title: ${project.stage1?.title || project.title}
@@ -440,9 +517,6 @@ Return strict JSON:
   return callGeminiJson({ prompt, signal });
 }
 
-/**
- * STAGE 9: Single-Scene Revision & Troubleshooting
- */
 export async function reviseSingleScene({ project, scene, issueDescription, uiLang, signal }) {
   const bibleLock = buildBibleLockContext(project.stage3);
   const director = buildCinemaDirectorDirective(project.cinemaDefaults, project.genre);
@@ -469,16 +543,11 @@ Return strict JSON for the single revised scene:
   return callGeminiJson({ prompt, signal });
 }
 
-/**
- * Automated Client-Side QC Validator for Stage 7 I2V Prompts.
- * Flags warnings if narrator speech leaked, locked traits are missing, or multiple conflicting actions exist.
- */
 export function validateScenePromptQC(scene, project) {
   const warnings = [];
   const i2v = (scene.i2vPrompt || '').toLowerCase();
   const img = (scene.imagePrompt || '').toLowerCase();
 
-  // 1. Check narrator speech leak
   if (
     /\b(narrator says|voiceover|voice-over|speaks the line|narration:)\b/i.test(scene.i2vPrompt || '') ||
     /["“].{15,}["”]/.test(scene.i2vPrompt || '')
@@ -486,7 +555,6 @@ export function validateScenePromptQC(scene, project) {
     warnings.push('Narrator speech or dialogue quote detected inside video prompt (Strict Separation Rule violation).');
   }
 
-  // 2. Check locked character traits
   const activeIds = scene.activeCharacters || [];
   const chars = project?.stage3?.characters || [];
   for (const cid of activeIds) {
@@ -499,7 +567,6 @@ export function validateScenePromptQC(scene, project) {
     }
   }
 
-  // 3. Check multiple conflicting actions
   const actionConnectors = (i2v.match(/\b(and then|while also|simultaneously|afterwards|meanwhile)\b/g) || []).length;
   if (actionConnectors >= 2) {
     warnings.push('Multiple chained actions detected in one clip; simplify to 1 primary action per 9-Point Rule.');

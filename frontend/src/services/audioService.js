@@ -1,8 +1,5 @@
 import { loadSettings } from '../db/settingsStore';
 
-/**
- * Measure exact audio duration in seconds from a Blob using Web Audio API.
- */
 export async function measureAudioBlobDuration(blob) {
   const arrayBuffer = await blob.arrayBuffer();
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -15,9 +12,6 @@ export async function measureAudioBlobDuration(blob) {
   }
 }
 
-/**
- * Estimate spoken duration from word count + configurable speed multiplier (0.85x - 1.35x, default 1.12x).
- */
 export function estimateSpeechDuration(text, speedMultiplier = 1.12) {
   const words = (text || '').trim().split(/\s+/).filter(Boolean).length;
   if (words === 0) return 6;
@@ -26,23 +20,42 @@ export function estimateSpeechDuration(text, speedMultiplier = 1.12) {
   return Math.max(4, +(words / effectiveWps).toFixed(1));
 }
 
-/**
- * Compute exact required video clip count (~7.5s per clip) so audio & video never drift.
- */
 export function computeRequiredClips(durationSeconds, targetClipSeconds = 7.5) {
   const d = Math.max(1, Number(durationSeconds) || 7.5);
   return Math.max(1, Math.ceil(d / targetClipSeconds));
 }
 
 /**
- * Generate TTS audio via ElevenLabs or Gemini TTS (if configured).
- * Returns an audio Blob.
+ * Generate TTS audio using selected provider:
+ * - 'edge': Free Microsoft Edge Neural TTS via Bridge Server (No API Key!)
+ * - 'elevenlabs': ElevenLabs API
+ * - 'gemini': Gemini TTS Model
  */
-export async function generateBeatTtsAudio(text, speedMultiplier = 1.12) {
+export async function generateBeatTtsAudio(text, speedMultiplier = 1.12, providerOverride, voiceOverride) {
   const settings = loadSettings();
+  const provider = providerOverride || settings.TTS_PROVIDER || 'edge';
 
-  // Prefer ElevenLabs if API key is provided
-  if (settings.ELEVENLABS_API_KEY?.trim()) {
+  if (provider === 'edge') {
+    const bridgeUrl = (settings.BRIDGE_URL || 'http://localhost:3456').replace(/\/+$/, '');
+    const voice = voiceOverride || settings.EDGE_VOICE_ID || 'bn-BD-NabanitaNeural';
+    const res = await fetch(`${bridgeUrl}/api/tts/edge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice, speed: speedMultiplier })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(
+        errData.error || `Edge TTS via Bridge failed (${res.status}). Make sure bridge-server is running.`
+      );
+    }
+    return await res.blob();
+  }
+
+  if (provider === 'elevenlabs' || (provider !== 'gemini' && settings.ELEVENLABS_API_KEY?.trim())) {
+    if (!settings.ELEVENLABS_API_KEY?.trim()) {
+      throw new Error('ELEVENLABS_API_KEY is missing in Settings.');
+    }
     const voiceId = settings.ELEVENLABS_VOICE_ID?.trim() || '21m00Tcm4TlvDq8ikWAM';
     const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
       method: 'POST',
@@ -66,10 +79,9 @@ export async function generateBeatTtsAudio(text, speedMultiplier = 1.12) {
     return await res.blob();
   }
 
-  // Fallback to Gemini TTS model
   const apiKey = settings.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error('Configure ELEVENLABS_API_KEY or GEMINI_API_KEY in Settings to generate TTS.');
+    throw new Error('Configure GEMINI_API_KEY in Settings (or use Free Edge TTS with bridge-server).');
   }
   const ttsModel = settings.TTS_MODEL_ID?.trim() || 'gemini-2.5-flash-preview-tts';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -104,9 +116,6 @@ export async function generateBeatTtsAudio(text, speedMultiplier = 1.12) {
   return new Blob([bytes], { type: inlineData.mimeType || 'audio/wav' });
 }
 
-/**
- * Format seconds to SRT timestamp (HH:MM:SS,mmm).
- */
 function formatSrtTime(totalSeconds) {
   const ms = Math.round((totalSeconds % 1) * 1000);
   const whole = Math.floor(totalSeconds);
@@ -117,9 +126,6 @@ function formatSrtTime(totalSeconds) {
   return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms, 3)}`;
 }
 
-/**
- * Auto-generate timed .srt subtitle text from Stage 4 audio beats.
- */
 export function generateSrtFromBeats(beats = []) {
   let cursor = 0;
   const lines = [];

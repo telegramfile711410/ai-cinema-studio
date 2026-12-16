@@ -5,8 +5,9 @@ import http from 'node:http';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer } from 'ws';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { FlowAutomator } from './flowAutomator.js';
-import { assemblePart, mergeAllParts, probeAudioDuration } from './movieAssembler.js';
+import { assemblePart, imageToKenBurnsClip, mergeAllParts, probeAudioDuration } from './movieAssembler.js';
 import { getOAuthClient, uploadYouTubeDraft } from './youtubeUploader.js';
 
 const PORT = Number(process.env.PORT || 3456);
@@ -78,6 +79,53 @@ app.post('/api/flow/resume', (_req, res) => {
   res.json({ ok: true, paused: false });
 });
 
+/**
+ * Free Microsoft Edge Neural TTS (Zero API Key!)
+ */
+app.post('/api/tts/edge', async (req, res) => {
+  try {
+    const { text, voice = 'bn-BD-NabanitaNeural', speed = 1.12 } = req.body || {};
+    if (!text?.trim()) {
+      return res.status(400).json({ error: 'text is required' });
+    }
+    const tts = new MsEdgeTTS();
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const pct = Math.round((Math.max(0.85, Math.min(1.35, Number(speed) || 1.12)) - 1) * 100);
+    const rateStr = pct >= 0 ? `+${pct}%` : `${pct}%`;
+
+    const { audioStream } = tts.toStream(text, { rate: rateStr });
+    const chunks = [];
+    for await (const chunk of audioStream) {
+      chunks.push(chunk);
+    }
+    const audioBuf = Buffer.concat(chunks);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(audioBuf);
+  } catch (err) {
+    res.status(500).json({ error: `Edge TTS error: ${err.message}` });
+  }
+});
+
+/**
+ * Convert a static image (Pollinations/NASA/Wikimedia) into a Ken Burns motion clip
+ */
+app.post('/api/ffmpeg/image-to-clip', async (req, res) => {
+  try {
+    const { projectId, sceneNumber, imageDataUrl, durationSeconds = 7.5 } = req.body || {};
+    if (!projectId || !sceneNumber || !imageDataUrl) {
+      return res.status(400).json({ error: 'projectId, sceneNumber, and imageDataUrl are required' });
+    }
+    const projectDir = path.join(PROJECTS_ROOT, projectId);
+    const imgPath = decodeDataUrlToFile(imageDataUrl, path.join(projectDir, 'refs', `kenburns_${sceneNumber}.png`));
+    const outClip = path.join(projectDir, 'clips', `scene_${String(sceneNumber).padStart(3, '0')}.mp4`);
+    fs.mkdirSync(path.dirname(outClip), { recursive: true });
+    await imageToKenBurnsClip({ imagePath: imgPath, outClipPath: outClip, durationSeconds });
+    res.json({ ok: true, clipPath: outClip });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/flow/queue-scene', async (req, res) => {
   if (activePhase === 'PHASE_3_FFMPEG') {
     return res.status(409).json({ error: 'FFmpeg encoding is active. Sequential lock prevents concurrent Flow AI.' });
@@ -107,7 +155,7 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
   if (activePhase !== 'IDLE') {
     return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
   }
-  const { projectId, aspectRatio = '16:9', burnSubtitles = false, srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
+  const { projectId, aspectRatio = '16:9', burnSubtitles = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
   if (!projectId || !scenes.length) {
     return res.status(400).json({ error: 'projectId and scenes are required' });
   }
@@ -175,6 +223,7 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
           narrationAudioPaths: savedAudioPaths,
           srtPath,
           burnSubtitles,
+          colorGrade,
           logger: (m) => broadcast('ffmpeg', m)
         });
         partFinals.push(out);

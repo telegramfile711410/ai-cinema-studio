@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Unlock, Upload, UserCheck, Globe, Bug } from 'lucide-react';
+import { Lock, Unlock, Upload, UserCheck, Globe, Bug, Sparkles } from 'lucide-react';
 import { saveMediaBlob, getProjectMediaBlobs } from '../db/cinemaDb';
+import { generateFreeImageBlob } from '../services/freeMediaService';
 
 export default function BibleManager({ project, isLocked, onUpdateStage3, onToggleLock }) {
   const [previews, setPreviews] = useState({});
+  const [generatingId, setGeneratingId] = useState('');
   const stage3 = project.stage3 || { characters: [], creatures: [], worlds: [] };
 
   useEffect(() => {
@@ -37,6 +39,27 @@ export default function BibleManager({ project, isLocked, onUpdateStage3, onTogg
     setPreviews((prev) => ({ ...prev, [refId]: url }));
   };
 
+  const handleGenerateFreeRef = async (item) => {
+    if (!item.referenceImagePrompt) return;
+    setGeneratingId(item.id);
+    try {
+      const blob = await generateFreeImageBlob(item.referenceImagePrompt, { width: 1024, height: 1024 });
+      await saveMediaBlob({
+        id: `${project.id}:reference_image:${item.id}`,
+        projectId: project.id,
+        kind: 'reference_image',
+        refId: item.id,
+        blob,
+        fileName: `${item.id}_pollinations.png`
+      });
+      setPreviews((prev) => ({ ...prev, [item.id]: URL.createObjectURL(blob) }));
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setGeneratingId('');
+    }
+  };
+
   const updateEntity = (section, idx, field, value) => {
     if (isLocked) return;
     const copy = structuredClone(stage3);
@@ -53,7 +76,7 @@ export default function BibleManager({ project, isLocked, onUpdateStage3, onTogg
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {(items || []).map((item, idx) => (
           <div key={item.id || idx} className="rounded-xl border border-cinema-border bg-cinema-card p-4 space-y-3">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <span className="rounded bg-cinema-accent/15 px-2 py-0.5 text-[11px] font-mono text-cinema-accent">
                   {item.id}
@@ -67,23 +90,34 @@ export default function BibleManager({ project, isLocked, onUpdateStage3, onTogg
                 />
               </div>
 
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-1.5 text-xs text-zinc-300 hover:border-cinema-cyan">
-                <Upload className="h-3.5 w-3.5 text-cinema-cyan" />
-                <span>Ref Image</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleUploadRef(item.id, e.target.files?.[0])}
-                />
-              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateFreeRef(item)}
+                  disabled={generatingId === item.id}
+                  className="flex items-center gap-1 rounded-lg border border-cinema-accent/40 bg-cinema-accent/15 px-2.5 py-1.5 text-xs text-amber-200 hover:bg-cinema-accent/25 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {generatingId === item.id ? 'Generating...' : 'Free AI Ref'}
+                </button>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-1.5 text-xs text-zinc-300 hover:border-cinema-cyan">
+                  <Upload className="h-3.5 w-3.5 text-cinema-cyan" />
+                  <span>Upload</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleUploadRef(item.id, e.target.files?.[0])}
+                  />
+                </label>
+              </div>
             </div>
 
             {previews[item.id] && (
               <img
                 src={previews[item.id]}
                 alt={item.name}
-                className="h-36 w-full rounded-lg border border-cinema-border object-cover"
+                className="h-44 w-full rounded-lg border border-cinema-border object-cover"
               />
             )}
 

@@ -28,6 +28,7 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
   const [bridgeHealth, setBridgeHealth] = useState({ online: false });
   const [logs, setLogs] = useState([]);
   const [privacyStatus, setPrivacyStatus] = useState('private');
+  const [colorGrade, setColorGrade] = useState('none');
   const [busyAction, setBusyAction] = useState('');
   const [error, setError] = useState('');
 
@@ -72,6 +73,7 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
         title: project.stage1?.title || project.title,
         aspectRatio: project.aspectRatio,
         burnSubtitles: Boolean(project.burnSubtitles),
+        colorGrade,
         srtContent: project.srtContent || generateSrtFromBeats(project.audioBeats || []),
         scenes: project.scenes || [],
         refImages,
@@ -204,13 +206,26 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
             </button>
 
             {bridgeHealth.online && (project.scenes?.length || 0) > 0 && (
-              <button
-                onClick={handleQueueBridgeProduction}
-                disabled={busyAction === 'production'}
-                className="flex items-center gap-2 rounded-lg bg-cinema-cyan px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-300 disabled:opacity-50"
-              >
-                Execute Flow AI + FFmpeg on Bridge
-              </button>
+              <>
+                <select
+                  value={colorGrade}
+                  onChange={(e) => setColorGrade(e.target.value)}
+                  className="rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-white"
+                >
+                  <option value="none">FFmpeg Grade: Natural</option>
+                  <option value="teal-amber">Teal & Amber (Sci-Fi)</option>
+                  <option value="golden-myth">Golden Myth (Epic)</option>
+                  <option value="noir-thriller">Noir Thriller</option>
+                  <option value="ghibli-warm">Ghibli Warm</option>
+                </select>
+                <button
+                  onClick={handleQueueBridgeProduction}
+                  disabled={busyAction === 'production'}
+                  className="flex items-center gap-2 rounded-lg bg-cinema-cyan px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-300 disabled:opacity-50"
+                >
+                  Execute Flow AI + FFmpeg on Bridge
+                </button>
+              </>
             )}
           </div>
           {!stage3Locked && (

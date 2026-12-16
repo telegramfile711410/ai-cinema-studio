@@ -7,6 +7,7 @@ import {
   measureAudioBlobDuration
 } from '../services/audioService';
 import { saveMediaBlob } from '../db/cinemaDb';
+import { EDGE_VOICES, loadSettings, saveSettings } from '../db/settingsStore';
 
 export default function AudioFirstPlanner({
   project,
@@ -18,6 +19,8 @@ export default function AudioFirstPlanner({
   isLocked
 }) {
   const [busyBeatId, setBusyBeatId] = useState(null);
+  const [ttsProvider, setTtsProvider] = useState(() => loadSettings().TTS_PROVIDER || 'edge');
+  const [edgeVoice, setEdgeVoice] = useState(() => loadSettings().EDGE_VOICE_ID || 'bn-BD-NabanitaNeural');
   const [error, setError] = useState('');
 
   const handleSpeedChange = (val) => {
@@ -71,7 +74,7 @@ export default function AudioFirstPlanner({
     setError('');
     setBusyBeatId(beat.beatId);
     try {
-      const blob = await generateBeatTtsAudio(beat.narrationText, speedMultiplier);
+      const blob = await generateBeatTtsAudio(beat.narrationText, speedMultiplier, ttsProvider, edgeVoice);
       const duration = await measureAudioBlobDuration(blob);
       await saveMediaBlob({
         id: `${project.id}:audio_beat:${beat.beatId}`,
@@ -79,7 +82,7 @@ export default function AudioFirstPlanner({
         kind: 'audio_beat',
         refId: beat.beatId,
         blob,
-        fileName: `${beat.beatId}.wav`
+        fileName: `${beat.beatId}.mp3`
       });
       const updated = beats.map((b) =>
         b.beatId === beat.beatId
@@ -107,17 +110,47 @@ export default function AudioFirstPlanner({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-cinema-border bg-cinema-bg/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cinema-border bg-cinema-bg/70 p-4">
         <div>
           <h3 className="text-sm font-semibold text-white">Audio-First Beat Sync Engine</h3>
           <p className="text-xs text-zinc-400">
-            Lock narration & measure exact audio durations BEFORE generating video clips. Narrator text is never leaked into video prompts.
+            Generate free neural speech via Edge TTS (or Gemini/ElevenLabs) & measure exact durations before video clips.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={ttsProvider}
+            onChange={(e) => {
+              setTtsProvider(e.target.value);
+              saveSettings({ TTS_PROVIDER: e.target.value });
+            }}
+            className="rounded-lg border border-cinema-border bg-cinema-card px-2.5 py-1.5 text-xs text-white"
+          >
+            <option value="edge">Free Edge TTS (No Key)</option>
+            <option value="gemini">Gemini TTS</option>
+            <option value="elevenlabs">ElevenLabs TTS</option>
+          </select>
+
+          {ttsProvider === 'edge' && (
+            <select
+              value={edgeVoice}
+              onChange={(e) => {
+                setEdgeVoice(e.target.value);
+                saveSettings({ EDGE_VOICE_ID: e.target.value });
+              }}
+              className="max-w-[200px] rounded-lg border border-cinema-border bg-cinema-card px-2.5 py-1.5 text-xs text-white"
+            >
+              {EDGE_VOICES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
+
           <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-300">TTS Speed: {speedMultiplier}x</span>
+            <span className="text-xs text-zinc-300">Speed: {speedMultiplier}x</span>
             <input
               type="range"
               min="0.85"
@@ -125,15 +158,16 @@ export default function AudioFirstPlanner({
               step="0.01"
               value={speedMultiplier}
               onChange={(e) => handleSpeedChange(e.target.value)}
-              className="w-28 accent-cyan-400"
+              className="w-24 accent-cyan-400"
             />
           </div>
+
           <div className="rounded-lg border border-cinema-border bg-cinema-card px-3 py-1.5 text-xs">
-            <span className="text-zinc-400">Total: </span>
             <span className="font-semibold text-white">{totalSec.toFixed(1)}s</span>
             <span className="mx-1.5 text-zinc-600">|</span>
-            <span className="font-semibold text-cinema-cyan">{totalClips} Video Clips</span>
+            <span className="font-semibold text-cinema-cyan">{totalClips} Clips</span>
           </div>
+
           <button
             onClick={onApproveAndLock}
             className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold ${
