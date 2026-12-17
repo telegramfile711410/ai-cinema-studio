@@ -6,9 +6,10 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check flowAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js && node --check mcpBridge.js"
+    "check": "node --check server.js && node --check flowAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js && node --check mcpBridge.js && node --check mcp-server.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -16,6 +17,7 @@
     "msedge-tts": "*",
     "node-cron": "^3.0.3",
     "playwright": "^1.50.1",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
   }
 }
