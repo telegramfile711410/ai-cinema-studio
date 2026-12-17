@@ -8,6 +8,7 @@
   "videoModeRadio": "button.mat-button-toggle-button[role='radio']:has-text('Video')",
   "aspectRatio16x9": "button.mat-button-toggle-button[role='radio']:has-text('16:9'), button:has-text('16:9')",
   "aspectRatio9x16": "button.mat-button-toggle-button[role='radio']:has-text('9:16'), button:has-text('9:16')",
+  "outputsPerPrompt1": "button.mat-button-toggle-button[role='radio']:has-text('x1'), button[role='radio']:has-text('1')",
   "ingredientsTrigger": "button.add-menu-trigger[aria-label='Add ingredients to the prompt box']",
   "uploadMediaButton": "button.sidebar-upload-btn:has-text('Upload media')",
   "uploadReferenceInput": "input[type='file']",

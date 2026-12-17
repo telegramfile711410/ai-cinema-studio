@@ -110,11 +110,21 @@ export class FlowAutomator {
         }
       }
 
-      // Select aspect ratio if visible
-      const arSelector = aspectRatio === '9:16' ? selectors.aspectRatio9x16 : selectors.aspectRatio16x9;
-      const arBtn = page.locator(arSelector).first();
-      if ((await arBtn.count()) > 0) {
-        await arBtn.click().catch(() => {});
+      // Open Flow Settings popover if present to set Video mode, Aspect Ratio, and x1 (credit saver)
+      if (selectors.settingsTrigger) {
+        const stBtn = page.locator(selectors.settingsTrigger).first();
+        if ((await stBtn.count()) > 0) {
+          await stBtn.click().catch(() => {});
+          if (selectors.videoModeRadio) {
+            await page.locator(selectors.videoModeRadio).first().click().catch(() => {});
+          }
+          const arSelector = aspectRatio === '9:16' ? selectors.aspectRatio9x16 : selectors.aspectRatio16x9;
+          await page.locator(arSelector).first().click().catch(() => {});
+          if (selectors.outputsPerPrompt1) {
+            await page.locator(selectors.outputsPerPrompt1).first().click().catch(() => {});
+          }
+          await page.keyboard.press('Escape').catch(() => {});
+        }
       }
 
       // Fill prompt
