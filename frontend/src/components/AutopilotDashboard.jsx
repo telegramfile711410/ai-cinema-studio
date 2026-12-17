@@ -18,7 +18,8 @@ import {
   downloadFfmpegScripts,
   downloadFlowManifest,
   downloadSeoKit,
-  downloadSrtSubtitles
+  downloadSrtSubtitles,
+  getBridgeUrl
 } from '../services/bridgeClient';
 import { getProjectMediaBlobs, blobToDataUrl } from '../db/cinemaDb';
 import { generateSrtFromBeats } from '../services/audioService';
@@ -29,7 +30,10 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
   const [logs, setLogs] = useState([]);
   const [privacyStatus, setPrivacyStatus] = useState('private');
   const [colorGrade, setColorGrade] = useState('none');
+  const [autoBgm, setAutoBgm] = useState('epic_drums');
+  const [karaokeCaptions, setKaraokeCaptions] = useState(true);
   const [removeWatermark, setRemoveWatermark] = useState(true);
+  const [previewVideoUrl, setPreviewVideoUrl] = useState('');
   const [mcpServer, setMcpServer] = useState('flow');
   const [mcpToolName, setMcpToolName] = useState('flow_generate');
   const [mcpArgsJson, setMcpArgsJson] = useState('{}');
@@ -80,6 +84,8 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
         format: project.aspectRatio === '9:16' ? 'shorts' : 'movie',
         videoLanguage: project.videoLanguage || 'bn',
         burnSubtitles: Boolean(project.burnSubtitles),
+        karaokeCaptions,
+        autoBgm,
         removeWatermark,
         colorGrade,
         srtContent: project.srtContent || generateSrtFromBeats(project.audioBeats || []),
@@ -257,6 +263,25 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
                   <option value="noir-thriller">Noir Thriller</option>
                   <option value="ghibli-warm">Ghibli Warm</option>
                 </select>
+                <select
+                  value={autoBgm}
+                  onChange={(e) => setAutoBgm(e.target.value)}
+                  className="rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-white"
+                >
+                  <option value="none">Auto BGM: Off</option>
+                  <option value="epic_drums">Auto BGM: Epic War Drums</option>
+                  <option value="mystic_drone">Auto BGM: Mystic Drone</option>
+                  <option value="scifi_pulse">Auto BGM: Sci-Fi Pulse</option>
+                </select>
+                <label className="flex items-center gap-1.5 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={karaokeCaptions}
+                    onChange={(e) => setKaraokeCaptions(e.target.checked)}
+                    className="accent-cyan-400"
+                  />
+                  Karaoke (.ass)
+                </label>
                 <label className="flex items-center gap-1.5 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-zinc-200">
                   <input
                     type="checkbox"
@@ -272,6 +297,13 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
                   className="flex items-center gap-2 rounded-lg bg-cinema-cyan px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-300 disabled:opacity-50"
                 >
                   Execute Flow AI + FFmpeg on Bridge
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewVideoUrl(`${getBridgeUrl()}/api/projects/${project.id}/video?t=${Date.now()}`)}
+                  className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300"
+                >
+                  Preview Final Video
                 </button>
               </>
             )}
@@ -318,6 +350,22 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
           </div>
         </div>
       </div>
+
+      {previewVideoUrl && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-cinema-panel p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-emerald-300">Final Rendered Video Preview</span>
+            <a
+              href={previewVideoUrl}
+              download={`${project.id}_final.mp4`}
+              className="rounded bg-emerald-500 px-3 py-1 font-semibold text-black"
+            >
+              Download MP4
+            </a>
+          </div>
+          <video controls src={previewVideoUrl} className="max-h-[420px] w-full rounded-xl bg-black" />
+        </div>
+      )}
 
       {/* MCP Automation Bridge (Flow / FFmpeg / Playwright MCP) */}
       <div className="rounded-2xl border border-cinema-border bg-cinema-panel p-5 space-y-3">

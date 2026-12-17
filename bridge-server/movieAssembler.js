@@ -27,8 +27,89 @@ export async function probeAudioDuration(audioPath) {
 }
 
 /**
- * Turn a static image (e.g. Pollinations / NASA / Wikimedia) into a smooth Ken Burns zoom-in clip.
+ * Convert SRT timestamp (HH:MM:SS,mmm) to ASS timestamp (H:MM:SS.cc).
  */
+function srtTimeToAss(srtTime) {
+  const m = /(\d+):(\d+):(\d+)[,.](\d+)/.exec(srtTime || '');
+  if (!m) return '0:00:00.00';
+  const h = Number(m[1]);
+  const min = m[2];
+  const sec = m[3];
+  const cs = String(Math.floor(Number(m[4].slice(0, 3)) / 10)).padStart(2, '0');
+  return `${h}:${min}:${sec}.${cs}`;
+}
+
+function srtTimeToSec(srtTime) {
+  const m = /(\d+):(\d+):(\d+)[,.](\d+)/.exec(srtTime || '');
+  if (!m) return 0;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+}
+
+/**
+ * Convert .srt text into Hormozi-style Karaoke .ass subtitles with Nirmala UI Unicode support.
+ */
+export function convertSrtToKaraokeAss(srtText, { format = 'shorts' } = {}) {
+  const isShorts = format === 'shorts';
+  const playResX = isShorts ? 1080 : 1280;
+  const playResY = isShorts ? 1920 : 720;
+  const fontSize = isShorts ? 66 : 44;
+  const marginV = isShorts ? 220 : 50;
+
+  const header = `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${playResX}
+PlayResY: ${playResY}
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Nirmala UI,${fontSize},&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,${marginV},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+
+  const blocks = String(srtText || '')
+    .trim()
+    .split(/\r?\n\r?\n+/);
+  const events = [];
+
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) continue;
+    const timeLine = lines.find((l) => l.includes('-->'));
+    if (!timeLine) continue;
+    const [startRaw, endRaw] = timeLine.split('-->').map((s) => s.trim());
+    const startSec = srtTimeToSec(startRaw);
+    const endSec = srtTimeToSec(endRaw);
+    const text = lines.slice(lines.indexOf(timeLine) + 1).join(' ');
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+
+    const totalCs = Math.max(20, Math.round((endSec - startSec) * 100));
+    const perWordCs = Math.max(5, Math.floor(totalCs / words.length));
+    const karaokeText = words.map((w) => `{\\kf${perWordCs}}${w}`).join(' ');
+    events.push(`Dialogue: 0,${srtTimeToAss(startRaw)},${srtTimeToAss(endRaw)},Default,,0,0,0,,${karaokeText}`);
+  }
+
+  return header + events.join('\n') + '\n';
+}
+
+/**
+ * Synthesize a copyright-free cinematic ambient/percussion BGM track using FFmpeg lavfi.
+ */
+export async function generateAutoBgm({ outBgmPath, durationSec = 30, style = 'epic_drums' }) {
+  const dur = Math.max(5, Number(durationSec) || 30);
+  let filter = 'sine=frequency=55:duration=' + dur + ',tremolo=f=2.2:d=0.75,lowpass=f=180';
+  if (style === 'mystic_drone') {
+    filter = `sine=frequency=110:duration=${dur},tremolo=f=0.4:d=0.4,aecho=0.8:0.88:60:0.4`;
+  } else if (style === 'scifi_pulse') {
+    filter = `sine=frequency=73.4:duration=${dur},tremolo=f=3.5:d=0.8,lowpass=f=240`;
+  }
+  await execFileAsync('ffmpeg', ['-y', '-f', 'lavfi', '-i', filter, '-c:a', 'aac', '-b:a', '128k', outBgmPath]);
+  return outBgmPath;
+}
+
 export async function imageToKenBurnsClip({ imagePath, outClipPath, durationSeconds = 7.5, width = 1280, height = 720 }) {
   const frames = Math.max(25, Math.round(durationSeconds * 25));
   await execFileAsync('ffmpeg', [
@@ -56,8 +137,10 @@ export async function assemblePart({
   clipPaths,
   narrationAudioPaths = [],
   bgmPath = null,
+  autoBgm = 'none',
   srtPath = null,
   burnSubtitles = false,
+  karaokeCaptions = true,
   colorGrade = 'none',
   format = 'movie',
   videoLanguage = 'bn',
@@ -110,18 +193,25 @@ export async function assemblePart({
     ]);
   }
 
+  let effectiveBgmPath = bgmPath && fs.existsSync(bgmPath) ? bgmPath : null;
+  if (!effectiveBgmPath && autoBgm && autoBgm !== 'none') {
+    const vidDur = await probeAudioDuration(rawVideoPath).catch(() => 30);
+    effectiveBgmPath = path.join(outputDir, `part_${partNumber}_autobgm.m4a`);
+    await generateAutoBgm({ outBgmPath: effectiveBgmPath, durationSec: vidDur, style: autoBgm });
+    logger(`Generated Auto-BGM (${autoBgm}, ${vidDur.toFixed(1)}s)`);
+  }
+
   const finalPartPath = path.join(outputDir, `part_${partNumber}_final.mp4`);
   const args = ['-y', '-i', rawVideoPath];
 
   if (mergedAudioPath) args.push('-i', mergedAudioPath);
-  if (bgmPath && fs.existsSync(bgmPath)) args.push('-i', bgmPath);
+  if (effectiveBgmPath) args.push('-i', effectiveBgmPath);
 
   const vfFilters = [];
   if (format === 'shorts') {
     vfFilters.push('scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1');
   }
   if (removeWatermark) {
-    // FFmpeg delogo requires numeric pixel coordinates (no iw/ih expressions)
     let dw = 1080;
     let dh = 1920;
     if (format !== 'shorts') {
@@ -155,16 +245,24 @@ export async function assemblePart({
     vfFilters.push(COLOR_GRADE_FILTERS[colorGrade]);
   }
   if (burnSubtitles && srtPath && fs.existsSync(srtPath)) {
-    const escapedSrt = path.resolve(srtPath).replace(/\\/g, '/').replace(/:/g, '\\:');
-    const isIndic = ['bn', 'hi', 'ta', 'te', 'mr'].includes(String(videoLanguage || '').toLowerCase());
-    if (format === 'shorts') {
-      vfFilters.push(
-        `subtitles='${escapedSrt}':force_style='Alignment=2,MarginV=120,Bold=1,Outline=2,FontName=Nirmala UI'`
-      );
-    } else if (isIndic) {
-      vfFilters.push(`subtitles='${escapedSrt}':force_style='FontName=Nirmala UI,Outline=2'`);
+    if (karaokeCaptions) {
+      const srtText = fs.readFileSync(srtPath, 'utf-8');
+      const assPath = path.join(outputDir, `part_${partNumber}_karaoke.ass`);
+      fs.writeFileSync(assPath, convertSrtToKaraokeAss(srtText, { format }), 'utf-8');
+      const escapedAss = path.resolve(assPath).replace(/\\/g, '/').replace(/:/g, '\\:');
+      vfFilters.push(`ass='${escapedAss}'`);
     } else {
-      vfFilters.push(`subtitles='${escapedSrt}'`);
+      const escapedSrt = path.resolve(srtPath).replace(/\\/g, '/').replace(/:/g, '\\:');
+      const isIndic = ['bn', 'hi', 'ta', 'te', 'mr'].includes(String(videoLanguage || '').toLowerCase());
+      if (format === 'shorts') {
+        vfFilters.push(
+          `subtitles='${escapedSrt}':force_style='Alignment=2,MarginV=120,Bold=1,Outline=2,FontName=Nirmala UI'`
+        );
+      } else if (isIndic) {
+        vfFilters.push(`subtitles='${escapedSrt}':force_style='FontName=Nirmala UI,Outline=2'`);
+      } else {
+        vfFilters.push(`subtitles='${escapedSrt}'`);
+      }
     }
   }
 
@@ -176,26 +274,39 @@ export async function assemblePart({
   }
 
   const lufsFilter = normalizeLoudness ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : '';
-  if (mergedAudioPath && bgmPath && fs.existsSync(bgmPath)) {
+  if (mergedAudioPath && effectiveBgmPath) {
     args.push(
       '-filter_complex',
-      `[1:a]volume=1.0[narr];[2:a]volume=0.18[bgm];[narr][bgm]amix=inputs=2:duration=first:dropout_transition=2${lufsFilter}[aout]`,
+      `[1:a]volume=1.0,apad[narr];[2:a]volume=0.18[bgm];[narr][bgm]amix=inputs=2:duration=shortest:dropout_transition=2${lufsFilter}[aout]`,
       '-map',
       '0:v:0',
       '-map',
       '[aout]',
       '-c:a',
-      'aac'
+      'aac',
+      '-shortest'
     );
   } else if (mergedAudioPath) {
     const afChain = normalizeLoudness ? 'loudnorm=I=-14:TP=-1.5:LRA=11,apad' : 'apad';
     args.push('-af', afChain);
     args.push('-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-shortest');
+  } else if (effectiveBgmPath) {
+    args.push(
+      '-filter_complex',
+      `[0:a]volume=1.0[orig];[1:a]volume=0.22[bgm];[orig][bgm]amix=inputs=2:duration=first:dropout_transition=2${lufsFilter}[aout]`,
+      '-map',
+      '0:v:0',
+      '-map',
+      '[aout]',
+      '-c:a',
+      'aac',
+      '-shortest'
+    );
   }
 
   args.push(finalPartPath);
   await execFileAsync('ffmpeg', args);
-  logger(`Part ${partNumber} rendered (grade: ${colorGrade}) -> ${finalPartPath}`);
+  logger(`Part ${partNumber} rendered (grade: ${colorGrade}, autoBgm: ${autoBgm}) -> ${finalPartPath}`);
   return finalPartPath;
 }
 

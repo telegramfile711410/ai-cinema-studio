@@ -208,7 +208,7 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
   if (activePhase !== 'IDLE') {
     return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
   }
-  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', burnSubtitles = false, removeWatermark = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
+  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', burnSubtitles = false, karaokeCaptions = true, autoBgm = 'none', removeWatermark = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
   if (!projectId || !scenes.length) {
     return res.status(400).json({ error: 'projectId and scenes are required' });
   }
@@ -276,6 +276,8 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
           narrationAudioPaths: savedAudioPaths,
           srtPath,
           burnSubtitles,
+          karaokeCaptions,
+          autoBgm,
           removeWatermark,
           normalizeLoudness: true,
           colorGrade,
@@ -381,6 +383,17 @@ app.get('/oauth2callback', async (req, res) => {
   } catch (err) {
     res.status(500).send(`OAuth error: ${err.message}`);
   }
+});
+
+app.get('/api/projects/:projectId/video', (req, res) => {
+  const outputDir = path.join(PROJECTS_ROOT, req.params.projectId, 'output');
+  const movieFinal = path.join(outputDir, 'movie_final.mp4');
+  const part1Final = path.join(outputDir, 'part_1_final.mp4');
+  const target = fs.existsSync(movieFinal) ? movieFinal : part1Final;
+  if (!fs.existsSync(target)) {
+    return res.status(404).json({ error: 'Rendered video not found yet for this project.' });
+  }
+  res.sendFile(target);
 });
 
 app.post('/api/youtube/upload-draft', async (req, res) => {
