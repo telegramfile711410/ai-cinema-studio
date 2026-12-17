@@ -29,7 +29,7 @@ Use the `cinema-studio-mcp` tools (`find_youtube_outliers`, `generate_tts_audio`
 2. **Stage 2 — Full Story Architecture:** Cause-and-effect plot, character arcs, twists, climax, resolution, and modular **~10–12 min Part/Act** splits for long movies.
 3. **Stage 3 — Character, Creature & World Bible (LOCKABLE):** Lock exact facial structure, eyes, hair, attire, props, and absolute PNG paths (`ref_images`).
    - **No Face Change Rule:** Always pass locked reference PNGs into `generate_flow_clip` (`ref_images`) and preserve facial identity across every clip.
-   - **Approval Gate Rule:** For movies **longer than 5 minutes**, ALWAYS pause after Stage 3 and ask for user approval in Bengali before running `generate_flow_clip` batch loops. For **1–5 minute Daily Autopilot** runs, execute end-to-end automatically.
+   - **Approval & Credit Gate Rule:** For ALL movies and before running `generate_flow_clip` batch loops, ALWAYS pause after Stage 3/4, show total clip count, confirm **`x1` output mode**, recommend the best Flow model (**`Omni 1.2 Flash`** / **`Veo Fast`** for regular scenes, **`Veo Quality`** only for key hero scenes), and ask for the user's permission in Bengali.
 4. **Stage 4 — Audio-First Narration, Dialogue & SFX:** Call `generate_tts_audio` FIRST (default `speed: 1.12`, `lang: "bn"`) to measure real `duration_sec` and lock `recommended_clips` per beat.
 5. **Stage 5–7 — Batched Scenes + T2I + Mandatory 9-Point I2V:**
    - Generate in batches of **5–8 scenes**, passing `continuityState` (injuries, active props, weather, time of day, lighting) and `plannedExitState` between scenes.
