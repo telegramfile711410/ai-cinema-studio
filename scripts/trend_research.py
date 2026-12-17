@@ -154,7 +154,7 @@ def main():
             all_outliers.extend(items[:2])
 
     all_outliers.sort(key=lambda x: x["outlierScore"], reverse=True)
-    top_topics = enrich_with_gemini(all_outliers[:8])
+    top_topics = enrich_with_gemini(all_outliers[:10])
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     output = {
