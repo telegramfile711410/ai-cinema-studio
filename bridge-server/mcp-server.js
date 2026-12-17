@@ -3,6 +3,7 @@ console.log = (...args) => console.error(...args);
 console.info = (...args) => console.error(...args);
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
@@ -23,7 +24,6 @@ const PROJECTS_ROOT = path.join(BRIDGE_DIR, 'projects');
 const SELECTORS_PATH = path.join(BRIDGE_DIR, 'flow-selectors.json');
 const FLOW_PROFILE_DIR = path.join(BRIDGE_DIR, 'flow-profile');
 const DAILY_TRENDS_PATH = path.resolve(BRIDGE_DIR, '..', 'frontend', 'public', 'data', 'daily_trends.json');
-const CDP_URL = process.env.CHROME_CDP_URL || 'http://localhost:9222';
 
 dotenv.config({ path: path.join(BRIDGE_DIR, '.env') });
 fs.mkdirSync(PROJECTS_ROOT, { recursive: true });
@@ -73,34 +73,47 @@ function findWindowsBrowserExe() {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
+/**
+ * Zero-conflict Chrome CDP connector:
+ * Checks existing flow-mcp port (9333) and bridge port (9222) first so we never launch a duplicate Chrome.
+ */
 async function ensureChromeCdpConnected() {
-  if (!(await isCdpAlive(CDP_URL))) {
-    const exe = findWindowsBrowserExe();
-    if (!exe) {
-      throw new Error('Chrome/Edge executable not found for automatic CDP launch.');
-    }
-    fs.mkdirSync(FLOW_PROFILE_DIR, { recursive: true });
-    const child = spawn(
-      exe,
-      [
-        '--remote-debugging-port=9222',
-        `--user-data-dir=${FLOW_PROFILE_DIR}`,
-        'https://labs.google/fx/tools/flow'
-      ],
-      { detached: true, stdio: 'ignore' }
-    );
-    child.unref();
+  const candidates = [
+    process.env.CHROME_CDP_URL,
+    'http://127.0.0.1:9333',
+    'http://localhost:9222'
+  ].filter(Boolean);
 
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      if (await isCdpAlive(CDP_URL)) break;
-      await new Promise((r) => setTimeout(r, 750));
-    }
-    if (!(await isCdpAlive(CDP_URL))) {
-      throw new Error(`Timed out waiting 15s for Chrome CDP at ${CDP_URL}`);
+  for (const url of candidates) {
+    if (await isCdpAlive(url)) {
+      return chromium.connectOverCDP(url);
     }
   }
-  return chromium.connectOverCDP(CDP_URL);
+
+  const exe = findWindowsBrowserExe();
+  if (!exe) {
+    throw new Error('Chrome/Edge executable not found for automatic CDP launch.');
+  }
+  const flowMcpProfile = path.join(os.homedir(), '.flow-mcp', 'chrome-profile');
+  const profileDir = fs.existsSync(flowMcpProfile) ? flowMcpProfile : FLOW_PROFILE_DIR;
+  fs.mkdirSync(profileDir, { recursive: true });
+
+  const child = spawn(
+    exe,
+    ['--remote-debugging-port=9222', `--user-data-dir=${profileDir}`, 'https://flow.google.com'],
+    { detached: true, stdio: 'ignore' }
+  );
+  child.unref();
+
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    if (await isCdpAlive('http://localhost:9222')) break;
+    await new Promise((r) => setTimeout(r, 750));
+  }
+  if (!(await isCdpAlive('http://localhost:9222'))) {
+    throw new Error('Timed out waiting 15s for Chrome CDP at http://localhost:9222');
+  }
+  return chromium.connectOverCDP('http://localhost:9222');
 }
 
 async function extractLastFrameFile(videoPath) {
@@ -124,13 +137,13 @@ async function extractLastFrameFile(videoPath) {
 
 const server = new McpServer({
   name: 'cinema-studio-mcp',
-  version: '3.0.0'
+  version: '3.1.0'
 });
 
 // 1. find_youtube_outliers
 server.tool(
   'find_youtube_outliers',
-  'Search YouTube Data API v3 in quota-safe batches (<=50 IDs) for outlier topics, or fall back to daily_trends.json.',
+  'Search YouTube Data API v3 in quota-safe batches (<=50 IDs) for top 10 outlier topics, or fall back to daily_trends.json.',
   {
     niche: z.string().min(1),
     region: z.string().optional().default('IN'),
@@ -203,7 +216,7 @@ server.tool(
       return jsonText({
         source: 'daily_trends_json_fallback',
         generatedAt: data.generatedAt,
-        topics: data.topics || []
+        topics: (data.topics || []).slice(0, 10)
       });
     }
 
@@ -211,7 +224,85 @@ server.tool(
   }
 );
 
-// 2. generate_tts_audio
+// 2. plan_cinema_project (9-Stage State & Gemini Planner)
+server.tool(
+  'plan_cinema_project',
+  'Create or update a 9-Stage Cinema Studio project manifest (project.json) in bridge-server/projects/<project_id>/ using Gemini or structured state.',
+  {
+    project_id: z.string().min(1),
+    topic: z.string().min(1),
+    genre: z.string().default('Hindu Mythology'),
+    video_language: z.string().default('bn'),
+    voice_gender: z.enum(['Male', 'Female']).default('Male'),
+    aspect_ratio: z.enum(['16:9', '9:16']).default('9:16'),
+    duration_seconds: z.number().int().min(15).max(7200).default(30),
+    stage_data: z.record(z.any()).optional()
+  },
+  async ({ project_id, topic, genre, video_language, voice_gender, aspect_ratio, duration_seconds, stage_data }) => {
+    const projectDir = path.join(PROJECTS_ROOT, project_id);
+    fs.mkdirSync(projectDir, { recursive: true });
+    const manifestPath = path.join(projectDir, 'project.json');
+
+    let existing = {};
+    if (fs.existsSync(manifestPath)) {
+      existing = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    }
+
+    const updated = {
+      ...existing,
+      project_id,
+      topic,
+      genre,
+      video_language,
+      voice_gender,
+      aspect_ratio,
+      duration_seconds,
+      updatedAt: new Date().toISOString(),
+      ...(stage_data ? { stages: { ...(existing.stages || {}), ...stage_data } } : {})
+    };
+
+    // If GEMINI_API_KEY is available and no stage_data provided, auto-generate 9-Stage blueprint
+    const geminiKey = process.env.GEMINI_API_KEY?.trim();
+    if (geminiKey && !stage_data && !existing.stages) {
+      try {
+        const model = process.env.GEMINI_MODEL_ID || 'gemini-3.5-flash-lite';
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+        const prompt = `Create a 9-Stage Cinema Studio JSON plan for:
+Topic: "${topic}"
+Genre: ${genre}
+Video Language: ${video_language} (${voice_gender})
+Aspect Ratio: ${aspect_ratio}
+Duration: ${duration_seconds} seconds
+
+Rules:
+- Narration, Dialogue, Subtitles, and YouTube SEO in ${video_language}.
+- ALL imagePrompt and i2vPrompt in crisp English (never put spoken text inside video prompts, enforce 9-Point single-action rule).
+Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json' }
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (txt) updated.stages = JSON.parse(txt);
+        }
+      } catch (err) {
+        console.error('Gemini planner note:', err.message);
+      }
+    }
+
+    fs.writeFileSync(manifestPath, JSON.stringify(updated, null, 2), 'utf-8');
+    return jsonText({ ok: true, manifest_path: manifestPath, project: updated });
+  }
+);
+
+// 3. generate_tts_audio
 server.tool(
   'generate_tts_audio',
   'Generate Free Edge TTS voiceover MP3 using video_language + voice_gender, measure exact duration with ffprobe, and compute recommended clip count.',
@@ -258,10 +349,95 @@ server.tool(
   }
 );
 
-// 3. generate_flow_clip
+// 4. generate_flow_storyboard (0-Credit Nano Banana 3 Image Mode)
+server.tool(
+  'generate_flow_storyboard',
+  'Generate a 0-credit storyboard reference image in Google Flow AI (Image mode, Nano Banana 3) via Chrome CDP before spending video credits.',
+  {
+    project_id: z.string().min(1),
+    part: z.number().int().min(1).default(1),
+    scene_id: z.string().min(1),
+    prompt: z.string().min(1),
+    aspect_ratio: z.enum(['16:9', '9:16']).default('9:16'),
+    ref_images: z.array(z.string()).default([])
+  },
+  async ({ project_id, part, scene_id, prompt, aspect_ratio, ref_images }) => {
+    activeFlowJobs += 1;
+    let browser;
+    try {
+      const selectors = JSON.parse(fs.readFileSync(SELECTORS_PATH, 'utf-8'));
+      browser = await ensureChromeCdpConnected();
+      const context = browser.contexts()[0] || (await browser.newContext());
+      const page = await context.newPage();
+      tempAutomationPages.add(page);
+
+      await page.goto(selectors.flowUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const currentUrl = page.url();
+      if (currentUrl.includes('accounts.google.com') || currentUrl.includes('ServiceLogin')) {
+        return jsonText({
+          status: 'PAUSED_NEEDS_USER_ACTION',
+          reason: 'Google Flow AI requires Sign-In.',
+          next_step: 'Sign into Google Flow AI in Chrome, then re-run generate_flow_storyboard.'
+        });
+      }
+
+      const refsDir = path.join(PROJECTS_ROOT, project_id, `part_${part}`, 'refs');
+      fs.mkdirSync(refsDir, { recursive: true });
+      const outImgPath = path.join(refsDir, `scene_${scene_id}.png`);
+
+      if (selectors.settingsTrigger) {
+        const stBtn = page.locator(selectors.settingsTrigger).first();
+        if ((await stBtn.count()) > 0) {
+          await stBtn.click().catch(() => {});
+          await page.locator("button.mat-button-toggle-button[role='radio']:has-text('Image')").first().click().catch(() => {});
+          const arSelector = aspect_ratio === '9:16' ? selectors.aspectRatio9x16 : selectors.aspectRatio16x9;
+          await page.locator(arSelector).first().click().catch(() => {});
+          if (selectors.outputsPerPrompt1) {
+            await page.locator(selectors.outputsPerPrompt1).first().click().catch(() => {});
+          }
+          await page.keyboard.press('Escape').catch(() => {});
+        }
+      }
+
+      const attachList = ref_images.filter((p) => p && fs.existsSync(p));
+      if (attachList.length > 0) {
+        const fileInput = page.locator(selectors.uploadReferenceInput).first();
+        if ((await fileInput.count()) > 0) {
+          await fileInput.setInputFiles(attachList);
+        }
+      }
+
+      const promptBox = page.locator(selectors.promptTextarea).first();
+      await promptBox.waitFor({ timeout: 12000 });
+      await promptBox.fill(prompt);
+
+      const genBtn = page.locator(selectors.generateButton).first();
+      await genBtn.waitFor({ timeout: 8000 });
+      await genBtn.click();
+
+      const dlBtn = page.locator(selectors.downloadVideoButton).first();
+      await dlBtn.waitFor({ timeout: 120000 });
+      const [download] = await Promise.all([page.waitForEvent('download'), dlBtn.click()]);
+      await download.saveAs(outImgPath);
+
+      return jsonText({ status: 'OK', credits_used: 0, image_path: outImgPath });
+    } catch (err) {
+      return jsonText({
+        status: 'PAUSED_NEEDS_USER_ACTION',
+        reason: err.message,
+        next_step: 'Check Chrome Flow AI tab and retry generate_flow_storyboard.'
+      });
+    } finally {
+      activeFlowJobs = Math.max(0, activeFlowJobs - 1);
+      if (browser) await browser.close().catch(() => {});
+    }
+  }
+);
+
+// 5. generate_flow_clip (Video Mode with x1 credit saver)
 server.tool(
   'generate_flow_clip',
-  'Automate Google Flow AI via Chrome CDP (auto-launching Chrome if needed) with locked character ref images and last-frame continuity.',
+  'Automate Google Flow AI Video generation via Chrome CDP (auto-detects 9333/9222, enforces x1 credit-saver) with locked ref_images and last-frame continuity.',
   {
     project_id: z.string().min(1),
     part: z.number().int().min(1).default(1),
@@ -288,7 +464,7 @@ server.tool(
         return jsonText({
           status: 'PAUSED_NEEDS_USER_ACTION',
           reason: 'Google Flow AI requires Sign-In.',
-          next_step: 'Sign into Google Flow AI in the opened Chrome window, then re-run generate_flow_clip.'
+          next_step: 'Sign into Google Flow AI in Chrome, then re-run generate_flow_clip.'
         });
       }
 
@@ -296,7 +472,6 @@ server.tool(
       fs.mkdirSync(clipsDir, { recursive: true });
       const outVideoPath = path.join(clipsDir, `scene_${scene_id}.mp4`);
 
-      // Find previous scene's last frame if requested
       const attachList = [...ref_images].filter((p) => p && fs.existsSync(p));
       if (use_prev_last_frame) {
         const existingLastFrames = fs
@@ -354,14 +529,12 @@ server.tool(
       });
     } finally {
       activeFlowJobs = Math.max(0, activeFlowJobs - 1);
-      if (browser) {
-        await browser.close().catch(() => {});
-      }
+      if (browser) await browser.close().catch(() => {});
     }
   }
 );
 
-// 4. extract_last_frame
+// 6. extract_last_frame
 server.tool(
   'extract_last_frame',
   'Extract the exact final frame from an MP4 clip as <basename>_last.png using FFmpeg.',
@@ -377,10 +550,10 @@ server.tool(
   }
 );
 
-// 5. assemble_movie_part
+// 7. assemble_movie_part
 server.tool(
   'assemble_movie_part',
-  'Assemble a movie Part or 9:16 Short using low-RAM FFmpeg concat demuxer, audio sync, optional color grade, and Indic Unicode .srt subtitles.',
+  'Assemble a movie Part or 9:16 Short using low-RAM FFmpeg concat demuxer, audio sync, -14 LUFS loudness, optional watermark delogo, color grade, and Indic Unicode .srt subtitles.',
   {
     project_id: z.string().min(1),
     part: z.number().int().min(1).default(1),
@@ -400,7 +573,6 @@ server.tool(
       });
     }
 
-    // Release any temporary automation tabs to free RAM before FFmpeg
     for (const p of tempAutomationPages) {
       await p.close().catch(() => {});
     }
@@ -468,7 +640,7 @@ server.tool(
   }
 );
 
-// 6. upload_youtube_draft
+// 8. upload_youtube_draft
 server.tool(
   'upload_youtube_draft',
   'Upload rendered MP4 to YouTube strictly as a Private or Unlisted Draft using OAuth2.',
@@ -507,4 +679,4 @@ server.tool(
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
-console.error('cinema-studio-mcp v3.0.0 connected via stdio.');
+console.error('cinema-studio-mcp v3.1.0 (Unified Master MCP) connected via stdio.');
