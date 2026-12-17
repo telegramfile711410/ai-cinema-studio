@@ -121,8 +121,35 @@ export async function assemblePart({
     vfFilters.push('scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1');
   }
   if (removeWatermark) {
-    // Lightweight bottom-right corner delogo for Veo/Flow watermark
-    vfFilters.push('delogo=x=iw-160:y=ih-55:w=150:h=45');
+    // FFmpeg delogo requires numeric pixel coordinates (no iw/ih expressions)
+    let dw = 1080;
+    let dh = 1920;
+    if (format !== 'shorts') {
+      try {
+        const { stdout: dimOut } = await execFileAsync('ffprobe', [
+          '-v',
+          'error',
+          '-select_streams',
+          'v:0',
+          '-show_entries',
+          'stream=width,height',
+          '-of',
+          'csv=s=x:p=0',
+          rawVideoPath
+        ]);
+        const [pw, ph] = dimOut.trim().split('x').map(Number);
+        if (pw > 200 && ph > 100) {
+          dw = pw;
+          dh = ph;
+        }
+      } catch {
+        dw = 1280;
+        dh = 720;
+      }
+    }
+    const dx = Math.max(0, dw - 160);
+    const dy = Math.max(0, dh - 55);
+    vfFilters.push(`delogo=x=${dx}:y=${dy}:w=150:h=45`);
   }
   if (COLOR_GRADE_FILTERS[colorGrade]) {
     vfFilters.push(COLOR_GRADE_FILTERS[colorGrade]);
@@ -161,9 +188,8 @@ export async function assemblePart({
       'aac'
     );
   } else if (mergedAudioPath) {
-    if (normalizeLoudness) {
-      args.push('-af', 'loudnorm=I=-14:TP=-1.5:LRA=11');
-    }
+    const afChain = normalizeLoudness ? 'loudnorm=I=-14:TP=-1.5:LRA=11,apad' : 'apad';
+    args.push('-af', afChain);
     args.push('-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-shortest');
   }
 
