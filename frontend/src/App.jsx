@@ -61,6 +61,7 @@ export default function App() {
   const [tab, setTab] = useState('studio');
   const [projects, setProjects] = useState([]);
   const [activeProject, setActiveProject] = useState(null);
+  const [shortsSeed, setShortsSeed] = useState(null);
   const [uiLang, setUiLang] = useState(() => loadSettings().UI_LANGUAGE || 'bn');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -102,13 +103,14 @@ export default function App() {
     setTab('studio');
   };
 
-  const handleChangeLang = (code) => {
+  const handleCreateShortFromTrend = (seed) => {
+    setShortsSeed({ ...seed, _ts: Date.now() });
+    setTab('shorts');
+  };
+
+  const handleToggleLang = (code) => {
     setUiLang(code);
-    const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === code);
-    saveSettings({
-      UI_LANGUAGE: code,
-      ...(langObj?.defaultEdgeVoice ? { EDGE_VOICE_ID: langObj.defaultEdgeVoice } : {})
-    });
+    saveSettings({ UI_LANGUAGE: code });
   };
 
   const handleExportProject = async () => {
@@ -243,7 +245,7 @@ export default function App() {
               <Globe className="h-3.5 w-3.5 text-cinema-cyan" />
               <select
                 value={uiLang}
-                onChange={(e) => handleChangeLang(e.target.value)}
+                onChange={(e) => handleToggleLang(e.target.value)}
                 className="bg-transparent text-xs text-zinc-100 focus:outline-none"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
@@ -330,9 +332,16 @@ export default function App() {
         {tab === 'studio' && activeProject && (
           <NineStageStepper project={activeProject} uiLang={uiLang} onUpdateProject={updateProject} />
         )}
-        {tab === 'shorts' && <ShortsStudio onSaveToFullStudio={handleNewProject} />}
-        {tab === 'trends' && <TrendFinder onCreateProjectFromTrend={handleNewProject} />}
-        {tab === 'daily' && <DailyAutoTrends onCreateProjectFromTrend={handleNewProject} />}
+        {tab === 'shorts' && <ShortsStudio initialSeed={shortsSeed} onSaveToFullStudio={handleNewProject} />}
+        {tab === 'trends' && (
+          <TrendFinder onCreateProjectFromTrend={handleNewProject} onCreateShortFromTrend={handleCreateShortFromTrend} />
+        )}
+        {tab === 'daily' && (
+          <DailyAutoTrends
+            onCreateProjectFromTrend={handleNewProject}
+            onCreateShortFromTrend={handleCreateShortFromTrend}
+          />
+        )}
         {tab === 'media' && <FreeMediaHub />}
         {tab === 'autopilot' && activeProject && (
           <AutopilotDashboard

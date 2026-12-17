@@ -7,7 +7,8 @@ description: Universal AI Cinema Autopilot Workflow (5m-120m Films, Audio-First 
 Use the `cinema-studio-mcp` tools (`find_youtube_outliers`, `generate_tts_audio`, `generate_flow_clip`, `extract_last_frame`, `assemble_movie_part`, `upload_youtube_draft`) in strict order.
 
 ## Language & Prompt Rules
-- Explain all creative plans, checkpoints, and summaries to the user in **Bengali (বাংলা)**.
+- Confirm or ask the user for **`video_language`** (`bn`, `hi`, `en-IN`, `en-US`, `ta`, `te`, `mr`, `es`, or custom) and **`voice_gender`** (`Male` / `Female`) in Stage 1, and pass them to `generate_tts_audio` and `assemble_movie_part`.
+- Explain all creative plans, checkpoints, and summaries to the user in **Bengali (বাংলা)**, while writing Narration, Dialogue, Subtitles, and YouTube SEO Kit in the selected `video_language`.
 - Write ALL **Image (T2I)** and **Image-to-Video (I2V)** prompts strictly in crisp, copy-ready **English**.
 - **Strict Separation Rule:** NEVER insert spoken narrator voice-over or dialogue text inside any `generate_flow_clip` video prompt.
 

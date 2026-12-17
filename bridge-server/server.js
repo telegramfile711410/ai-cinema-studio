@@ -83,14 +83,30 @@ app.post('/api/flow/resume', (_req, res) => {
 /**
  * Free Microsoft Edge Neural TTS (Zero API Key!)
  */
+function resolveServerEdgeVoice(videoLanguage = 'bn', voiceGender = 'Male') {
+  const isFemale = String(voiceGender).toLowerCase() === 'female';
+  const map = {
+    bn: isFemale ? 'bn-IN-TanishaaNeural' : 'bn-IN-BashkarNeural',
+    hi: isFemale ? 'hi-IN-SwaraNeural' : 'hi-IN-MadhurNeural',
+    'en-IN': isFemale ? 'en-IN-NeerjaNeural' : 'en-IN-PrabhatNeural',
+    'en-US': isFemale ? 'en-US-AvaNeural' : 'en-US-AndrewNeural',
+    ta: isFemale ? 'ta-IN-PallaviNeural' : 'ta-IN-ValluvarNeural',
+    te: isFemale ? 'te-IN-ShrutiNeural' : 'te-IN-MohanNeural',
+    mr: isFemale ? 'mr-IN-AarohiNeural' : 'mr-IN-ManoharNeural',
+    es: isFemale ? 'es-ES-ElviraNeural' : 'es-ES-AlvaroNeural'
+  };
+  return map[videoLanguage] || (isFemale ? 'en-US-AvaNeural' : 'en-US-AndrewNeural');
+}
+
 app.post('/api/tts/edge', async (req, res) => {
   try {
-    const { text, voice = 'bn-BD-NabanitaNeural', speed = 1.12 } = req.body || {};
+    const { text, voice, video_language = 'bn', voice_gender = 'Male', speed = 1.12 } = req.body || {};
     if (!text?.trim()) {
       return res.status(400).json({ error: 'text is required' });
     }
+    const resolvedVoice = voice || resolveServerEdgeVoice(video_language, voice_gender);
     const tts = new MsEdgeTTS();
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    await tts.setMetadata(resolvedVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     const pct = Math.round((Math.max(0.85, Math.min(1.35, Number(speed) || 1.12)) - 1) * 100);
     const rateStr = pct >= 0 ? `+${pct}%` : `${pct}%`;
 
@@ -192,7 +208,7 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
   if (activePhase !== 'IDLE') {
     return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
   }
-  const { projectId, aspectRatio = '16:9', burnSubtitles = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
+  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', burnSubtitles = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
   if (!projectId || !scenes.length) {
     return res.status(400).json({ error: 'projectId and scenes are required' });
   }
@@ -261,6 +277,8 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
           srtPath,
           burnSubtitles,
           colorGrade,
+          format,
+          videoLanguage,
           logger: (m) => broadcast('ffmpeg', m)
         });
         partFinals.push(out);

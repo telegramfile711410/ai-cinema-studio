@@ -76,6 +76,8 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
         projectId: project.id,
         title: project.stage1?.title || project.title,
         aspectRatio: project.aspectRatio,
+        format: project.aspectRatio === '9:16' ? 'shorts' : 'movie',
+        videoLanguage: project.videoLanguage || 'bn',
         burnSubtitles: Boolean(project.burnSubtitles),
         colorGrade,
         srtContent: project.srtContent || generateSrtFromBeats(project.audioBeats || []),

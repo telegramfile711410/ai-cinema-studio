@@ -7,7 +7,8 @@ import {
   measureAudioBlobDuration
 } from '../services/audioService';
 import { saveMediaBlob } from '../db/cinemaDb';
-import { EDGE_VOICES, SUPPORTED_LANGUAGES, loadSettings, saveSettings } from '../db/settingsStore';
+import { EDGE_VOICES, resolveVideoLanguageInfo, loadSettings, saveSettings } from '../db/settingsStore';
+import VideoLanguageSelector from './VideoLanguageSelector';
 
 export default function AudioFirstPlanner({
   project,
@@ -21,8 +22,8 @@ export default function AudioFirstPlanner({
   const [busyBeatId, setBusyBeatId] = useState(null);
   const [ttsProvider, setTtsProvider] = useState(() => loadSettings().TTS_PROVIDER || 'edge');
   const [edgeVoice, setEdgeVoice] = useState(() => {
-    const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === project?.videoLanguage);
-    return langObj?.defaultEdgeVoice || loadSettings().EDGE_VOICE_ID || 'bn-BD-NabanitaNeural';
+    const info = resolveVideoLanguageInfo(project?.videoLanguage || 'bn', project?.voiceGender || 'Male');
+    return info.voice || loadSettings().EDGE_VOICE_ID || 'bn-IN-BashkarNeural';
   });
   const [error, setError] = useState('');
 
@@ -77,7 +78,11 @@ export default function AudioFirstPlanner({
     setError('');
     setBusyBeatId(beat.beatId);
     try {
-      const blob = await generateBeatTtsAudio(beat.narrationText, speedMultiplier, ttsProvider, edgeVoice);
+      const blob = await generateBeatTtsAudio(beat.narrationText, speedMultiplier, ttsProvider, edgeVoice, {
+        videoLanguage: project?.videoLanguage || 'bn',
+        voiceGender: project?.voiceGender || 'Male',
+        customLanguage: project?.customLanguage || ''
+      });
       const duration = await measureAudioBlobDuration(blob);
       await saveMediaBlob({
         id: `${project.id}:audio_beat:${beat.beatId}`,

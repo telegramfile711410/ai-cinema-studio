@@ -1,4 +1,4 @@
-import { loadSettings } from '../db/settingsStore';
+import { loadSettings, resolveVideoLanguageInfo } from '../db/settingsStore';
 
 export async function measureAudioBlobDuration(blob) {
   const arrayBuffer = await blob.arrayBuffer();
@@ -26,22 +26,33 @@ export function computeRequiredClips(durationSeconds, targetClipSeconds = 7.5) {
 }
 
 /**
- * Generate TTS audio using selected provider:
- * - 'edge': Free Microsoft Edge Neural TTS via Bridge Server (No API Key!)
- * - 'elevenlabs': ElevenLabs API
- * - 'gemini': Gemini TTS Model
+ * Generate TTS audio using selected provider ('edge' | 'gemini' | 'elevenlabs').
+ * Automatically resolves Edge TTS voice from videoLanguage + voiceGender if voiceOverride is not set.
  */
-export async function generateBeatTtsAudio(text, speedMultiplier = 1.12, providerOverride, voiceOverride) {
+export async function generateBeatTtsAudio(
+  text,
+  speedMultiplier = 1.12,
+  providerOverride,
+  voiceOverride,
+  { videoLanguage = 'bn', voiceGender = 'Male', customLanguage = '' } = {}
+) {
   const settings = loadSettings();
   const provider = providerOverride || settings.TTS_PROVIDER || 'edge';
 
   if (provider === 'edge') {
     const bridgeUrl = (settings.BRIDGE_URL || 'http://localhost:3456').replace(/\/+$/, '');
-    const voice = voiceOverride || settings.EDGE_VOICE_ID || 'bn-BD-NabanitaNeural';
+    const langInfo = resolveVideoLanguageInfo(videoLanguage, voiceGender, customLanguage);
+    const voice = voiceOverride || langInfo.voice || settings.EDGE_VOICE_ID || 'bn-IN-BashkarNeural';
     const res = await fetch(`${bridgeUrl}/api/tts/edge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice, speed: speedMultiplier })
+      body: JSON.stringify({
+        text,
+        voice,
+        video_language: videoLanguage,
+        voice_gender: voiceGender,
+        speed: speedMultiplier
+      })
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -139,5 +150,36 @@ export function generateSrtFromBeats(beats = []) {
     lines.push((beat.narrationText || '').trim());
     lines.push('');
   });
+  return lines.join('\n');
+}
+
+/**
+ * Generate punchy 2-4 word phrase-level SRT captions optimized for vertical 9:16 Shorts.
+ */
+export function generateShortsPhraseSrt(beats = [], wordsPerChunk = 3) {
+  let cursor = 0;
+  let index = 1;
+  const lines = [];
+
+  for (const beat of beats) {
+    const dur = Math.max(1, Number(beat.measuredDuration || beat.estimatedSeconds || 6));
+    const words = (beat.narrationText || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+
+    const chunks = [];
+    for (let i = 0; i < words.length; i += wordsPerChunk) {
+      chunks.push(words.slice(i, i + wordsPerChunk).join(' '));
+    }
+    const perChunkDur = dur / chunks.length;
+    for (const chunk of chunks) {
+      const start = cursor;
+      const end = cursor + perChunkDur;
+      cursor = end;
+      lines.push(`${index++}`);
+      lines.push(`${formatSrtTime(start)} --> ${formatSrtTime(end)}`);
+      lines.push(chunk);
+      lines.push('');
+    }
+  }
   return lines.join('\n');
 }

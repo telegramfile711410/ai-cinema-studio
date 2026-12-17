@@ -1,29 +1,100 @@
 const SETTINGS_KEY = 'ai_cinema_studio_settings_v3';
 
-export const SUPPORTED_LANGUAGES = [
-  { code: 'bn', label: 'বাংলা (Bengali)', geminiName: 'natural, evocative Bengali (বাংলা)', defaultEdgeVoice: 'bn-BD-NabanitaNeural' },
-  { code: 'en', label: 'English', geminiName: 'English', defaultEdgeVoice: 'en-US-AndrewNeural' },
-  { code: 'hi', label: 'हिन्दी (Hindi)', geminiName: 'natural, cinematic Hindi (हिन्दी)', defaultEdgeVoice: 'hi-IN-MadhurNeural' },
-  { code: 'es', label: 'Español (Spanish)', geminiName: 'Spanish', defaultEdgeVoice: 'es-ES-AlvaroNeural' },
-  { code: 'fr', label: 'Français (French)', geminiName: 'French', defaultEdgeVoice: 'fr-FR-HenriNeural' },
-  { code: 'ar', label: 'العربية (Arabic)', geminiName: 'Arabic', defaultEdgeVoice: 'ar-SA-HamedNeural' },
-  { code: 'ja', label: '日本語 (Japanese)', geminiName: 'Japanese', defaultEdgeVoice: 'ja-JP-KeitaNeural' }
+export const VIDEO_LANGUAGES = [
+  {
+    code: 'bn',
+    label: 'Bengali (বাংলা)',
+    geminiName: 'natural, evocative Bengali (বাংলা)',
+    maleVoice: 'bn-IN-BashkarNeural',
+    femaleVoice: 'bn-IN-TanishaaNeural',
+    isIndic: true
+  },
+  {
+    code: 'hi',
+    label: 'Hindi (हिन्दी)',
+    geminiName: 'natural, cinematic Hindi (हिन्दी)',
+    maleVoice: 'hi-IN-MadhurNeural',
+    femaleVoice: 'hi-IN-SwaraNeural',
+    isIndic: true
+  },
+  {
+    code: 'en-IN',
+    label: 'English (India)',
+    geminiName: 'natural Indian English',
+    maleVoice: 'en-IN-PrabhatNeural',
+    femaleVoice: 'en-IN-NeerjaNeural',
+    isIndic: false
+  },
+  {
+    code: 'en-US',
+    label: 'English (US)',
+    geminiName: 'cinematic US English',
+    maleVoice: 'en-US-AndrewNeural',
+    femaleVoice: 'en-US-AvaNeural',
+    isIndic: false
+  },
+  {
+    code: 'ta',
+    label: 'Tamil (தமிழ்)',
+    geminiName: 'natural, cinematic Tamil (தமிழ்)',
+    maleVoice: 'ta-IN-ValluvarNeural',
+    femaleVoice: 'ta-IN-PallaviNeural',
+    isIndic: true
+  },
+  {
+    code: 'te',
+    label: 'Telugu (తెలుగు)',
+    geminiName: 'natural, cinematic Telugu (తెలుగు)',
+    maleVoice: 'te-IN-MohanNeural',
+    femaleVoice: 'te-IN-ShrutiNeural',
+    isIndic: true
+  },
+  {
+    code: 'mr',
+    label: 'Marathi (मराठी)',
+    geminiName: 'natural, cinematic Marathi (मराठी)',
+    maleVoice: 'mr-IN-ManoharNeural',
+    femaleVoice: 'mr-IN-AarohiNeural',
+    isIndic: true
+  },
+  {
+    code: 'es',
+    label: 'Spanish (Español)',
+    geminiName: 'natural Spanish',
+    maleVoice: 'es-ES-AlvaroNeural',
+    femaleVoice: 'es-ES-ElviraNeural',
+    isIndic: false
+  },
+  {
+    code: 'custom',
+    label: 'Custom Language',
+    geminiName: 'Custom Language',
+    maleVoice: 'en-US-AndrewNeural',
+    femaleVoice: 'en-US-AvaNeural',
+    isIndic: false
+  }
 ];
 
-export const EDGE_VOICES = [
-  { id: 'bn-BD-NabanitaNeural', label: 'Bengali (BD) — Nabanita (Female)' },
-  { id: 'bn-BD-PradeepNeural', label: 'Bengali (BD) — Pradeep (Male)' },
-  { id: 'bn-IN-TanishaaNeural', label: 'Bengali (IN) — Tanishaa (Female)' },
-  { id: 'bn-IN-BashkarNeural', label: 'Bengali (IN) — Bashkar (Male)' },
-  { id: 'en-US-AndrewNeural', label: 'English (US) — Andrew (Cinematic Male)' },
-  { id: 'en-US-AriaNeural', label: 'English (US) — Aria (Female)' },
-  { id: 'hi-IN-MadhurNeural', label: 'Hindi (IN) — Madhur (Male)' },
-  { id: 'hi-IN-SwaraNeural', label: 'Hindi (IN) — Swara (Female)' },
-  { id: 'es-ES-AlvaroNeural', label: 'Spanish — Alvaro (Male)' },
-  { id: 'fr-FR-HenriNeural', label: 'French — Henri (Male)' },
-  { id: 'ar-SA-HamedNeural', label: 'Arabic — Hamed (Male)' },
-  { id: 'ja-JP-KeitaNeural', label: 'Japanese — Keita (Male)' }
-];
+export const SUPPORTED_LANGUAGES = VIDEO_LANGUAGES;
+
+export const EDGE_VOICES = VIDEO_LANGUAGES.filter((l) => l.code !== 'custom').flatMap((l) => [
+  { id: l.maleVoice, label: `${l.label} — Male (${l.maleVoice})` },
+  { id: l.femaleVoice, label: `${l.label} — Female (${l.femaleVoice})` }
+]);
+
+export function resolveVideoLanguageInfo(videoLanguage = 'bn', voiceGender = 'Male', customLanguage = '') {
+  const found = VIDEO_LANGUAGES.find((l) => l.code === videoLanguage) || VIDEO_LANGUAGES[0];
+  const isFemale = String(voiceGender).toLowerCase() === 'female';
+  const voice = isFemale ? found.femaleVoice : found.maleVoice;
+  const geminiName =
+    found.code === 'custom' && customLanguage?.trim() ? customLanguage.trim() : found.geminiName;
+  return {
+    ...found,
+    geminiName,
+    voice,
+    voiceGender: isFemale ? 'Female' : 'Male'
+  };
+}
 
 export const DEFAULT_SETTINGS = {
   GEMINI_API_KEY: '',
@@ -37,12 +108,12 @@ export const DEFAULT_SETTINGS = {
   ELEVENLABS_VOICE_ID: '21m00Tcm4TlvDq8ikWAM',
   TELEGRAM_BOT_TOKEN: '',
   TELEGRAM_CHAT_ID: '',
-  LLM_PROVIDER: 'gemini', // 'gemini' | 'github' | 'groq'
+  LLM_PROVIDER: 'gemini',
   GEMINI_MODEL_ID: 'gemini-2.5-flash',
   GITHUB_MODEL_ID: 'gpt-4o-mini',
   GROQ_MODEL_ID: 'llama-3.3-70b-versatile',
-  TTS_PROVIDER: 'edge', // 'edge' (free) | 'gemini' | 'elevenlabs'
-  EDGE_VOICE_ID: 'bn-BD-NabanitaNeural',
+  TTS_PROVIDER: 'edge',
+  EDGE_VOICE_ID: 'bn-IN-BashkarNeural',
   TTS_MODEL_ID: 'gemini-2.5-flash-preview-tts',
   BRIDGE_URL: 'http://localhost:3456',
   N8N_WEBHOOK_URL: '',

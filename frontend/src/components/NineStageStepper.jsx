@@ -11,7 +11,7 @@ import {
   reviseSingleScene
 } from '../services/geminiService';
 import { GENRE_RULEBOOKS, VIDEO_PLATFORMS } from '../presets/cinemaPresets';
-import { SUPPORTED_LANGUAGES } from '../db/settingsStore';
+import VideoLanguageSelector from './VideoLanguageSelector';
 import CinemaDirectorPanel from './CinemaDirectorPanel';
 import BibleManager from './BibleManager';
 import AudioFirstPlanner from './AudioFirstPlanner';
@@ -236,20 +236,16 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
       <div className="rounded-2xl border border-cinema-border bg-cinema-panel p-5 space-y-5">
         {activeStage === 1 && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
-              <div>
-                <label className="mb-1 block text-xs text-zinc-400">Video Language (ভিডিওর ভাষা)</label>
-                <select
-                  value={effectiveLang}
-                  onChange={(e) => onUpdateProject({ ...project, videoLanguage: e.target.value })}
-                  className="w-full rounded-lg border border-cinema-border bg-cinema-bg px-3 py-2 text-sm text-white"
-                >
-                  {SUPPORTED_LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+              <div className="md:col-span-2">
+                <VideoLanguageSelector
+                  videoLanguage={effectiveLang}
+                  voiceGender={project.voiceGender || 'Male'}
+                  customLanguage={project.customLanguage || ''}
+                  onChange={({ videoLanguage, voiceGender, customLanguage }) =>
+                    onUpdateProject({ ...project, videoLanguage, voiceGender, customLanguage })
+                  }
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-zinc-400">Genre</label>

@@ -35,11 +35,21 @@ function jsonText(obj) {
   return { content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }] };
 }
 
-function getEdgeVoiceForLang(lang = 'bn') {
-  const code = String(lang || 'bn').toLowerCase();
-  if (code.startsWith('hi')) return 'hi-IN-MadhurNeural';
-  if (code.startsWith('en')) return 'en-US-AndrewNeural';
-  return 'bn-IN-BashkarNeural';
+function getEdgeVoiceForLang(videoLanguage = 'bn', voiceGender = 'Male') {
+  const isFemale = String(voiceGender).toLowerCase() === 'female';
+  const code = String(videoLanguage || 'bn');
+  const map = {
+    bn: isFemale ? 'bn-IN-TanishaaNeural' : 'bn-IN-BashkarNeural',
+    hi: isFemale ? 'hi-IN-SwaraNeural' : 'hi-IN-MadhurNeural',
+    'en-IN': isFemale ? 'en-IN-NeerjaNeural' : 'en-IN-PrabhatNeural',
+    'en-US': isFemale ? 'en-US-AvaNeural' : 'en-US-AndrewNeural',
+    en: isFemale ? 'en-US-AvaNeural' : 'en-US-AndrewNeural',
+    ta: isFemale ? 'ta-IN-PallaviNeural' : 'ta-IN-ValluvarNeural',
+    te: isFemale ? 'te-IN-ShrutiNeural' : 'te-IN-MohanNeural',
+    mr: isFemale ? 'mr-IN-AarohiNeural' : 'mr-IN-ManoharNeural',
+    es: isFemale ? 'es-ES-ElviraNeural' : 'es-ES-AlvaroNeural'
+  };
+  return map[code] || (isFemale ? 'en-US-AvaNeural' : 'en-US-AndrewNeural');
 }
 
 async function isCdpAlive(cdpUrl) {
@@ -204,18 +214,21 @@ server.tool(
 // 2. generate_tts_audio
 server.tool(
   'generate_tts_audio',
-  'Generate Free Edge TTS voiceover MP3, measure exact duration with ffprobe, and compute recommended 7.5s clip count.',
+  'Generate Free Edge TTS voiceover MP3 using video_language + voice_gender, measure exact duration with ffprobe, and compute recommended clip count.',
   {
     project_id: z.string().min(1),
     part: z.number().int().min(1).default(1),
     scene_id: z.string().min(1),
     text: z.string().min(1),
-    lang: z.string().optional().default('bn'),
+    video_language: z.string().optional().default('bn'),
+    voice_gender: z.enum(['Male', 'Female']).optional().default('Male'),
+    lang: z.string().optional(),
     speed: z.number().optional().default(1.12)
   },
-  async ({ project_id, part, scene_id, text, lang, speed }) => {
+  async ({ project_id, part, scene_id, text, video_language, voice_gender, lang, speed }) => {
     const safeSpeed = Math.max(0.85, Math.min(1.35, Number(speed) || 1.12));
-    const voice = getEdgeVoiceForLang(lang);
+    const resolvedLang = lang || video_language || 'bn';
+    const voice = getEdgeVoiceForLang(resolvedLang, voice_gender);
     const pct = Math.round((safeSpeed - 1) * 100);
     const rateStr = pct >= 0 ? `+${pct}%` : `${pct}%`;
 
@@ -357,16 +370,18 @@ server.tool(
 // 5. assemble_movie_part
 server.tool(
   'assemble_movie_part',
-  'Assemble a movie Part using low-RAM FFmpeg concat demuxer, audio sync, optional color grade, and .srt subtitles.',
+  'Assemble a movie Part or 9:16 Short using low-RAM FFmpeg concat demuxer, audio sync, optional color grade, and Indic Unicode .srt subtitles.',
   {
     project_id: z.string().min(1),
     part: z.number().int().min(1).default(1),
+    format: z.enum(['movie', 'shorts']).default('movie'),
+    video_language: z.string().optional().default('bn'),
     color_grade: z.enum(['none', 'golden_myth', 'teal_amber', 'ghibli_warm', 'noir']).default('none'),
     burn_subtitles: z.boolean().default(true),
     bgm_path: z.string().optional(),
     srt_content: z.string().optional()
   },
-  async ({ project_id, part, color_grade, burn_subtitles, bgm_path, srt_content }) => {
+  async ({ project_id, part, format, video_language, color_grade, burn_subtitles, bgm_path, srt_content }) => {
     if (activeFlowJobs > 0) {
       return jsonText({
         error: 'Sequential Low-RAM Lock: Flow AI generation is currently active. Wait until Flow jobs finish.'
@@ -423,6 +438,8 @@ server.tool(
       srtPath: fs.existsSync(srtPath) ? srtPath : null,
       burnSubtitles: burn_subtitles,
       colorGrade: gradeMap[color_grade] || 'none',
+      format,
+      videoLanguage: video_language,
       logger: (m) => console.error(m)
     });
 

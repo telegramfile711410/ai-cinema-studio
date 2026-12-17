@@ -59,6 +59,8 @@ export async function assemblePart({
   srtPath = null,
   burnSubtitles = false,
   colorGrade = 'none',
+  format = 'movie',
+  videoLanguage = 'bn',
   logger = console.log
 }) {
   const outputDir = path.join(projectDir, 'output');
@@ -113,12 +115,24 @@ export async function assemblePart({
   if (bgmPath && fs.existsSync(bgmPath)) args.push('-i', bgmPath);
 
   const vfFilters = [];
+  if (format === 'shorts') {
+    vfFilters.push('scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1');
+  }
   if (COLOR_GRADE_FILTERS[colorGrade]) {
     vfFilters.push(COLOR_GRADE_FILTERS[colorGrade]);
   }
   if (burnSubtitles && srtPath && fs.existsSync(srtPath)) {
     const escapedSrt = path.resolve(srtPath).replace(/\\/g, '/').replace(/:/g, '\\:');
-    vfFilters.push(`subtitles='${escapedSrt}'`);
+    const isIndic = ['bn', 'hi', 'ta', 'te', 'mr'].includes(String(videoLanguage || '').toLowerCase());
+    if (format === 'shorts') {
+      vfFilters.push(
+        `subtitles='${escapedSrt}':force_style='Alignment=2,MarginV=120,Bold=1,Outline=2,FontName=Nirmala UI'`
+      );
+    } else if (isIndic) {
+      vfFilters.push(`subtitles='${escapedSrt}':force_style='FontName=Nirmala UI,Outline=2'`);
+    } else {
+      vfFilters.push(`subtitles='${escapedSrt}'`);
+    }
   }
 
   if (vfFilters.length > 0) {

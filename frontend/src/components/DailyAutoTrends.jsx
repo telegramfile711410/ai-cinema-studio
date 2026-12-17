@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Film, RefreshCw, Calendar } from 'lucide-react';
+import { Sparkles, Film, RefreshCw, Calendar, Zap } from 'lucide-react';
 
-export default function DailyAutoTrends({ onCreateProjectFromTrend }) {
+export default function DailyAutoTrends({ onCreateProjectFromTrend, onCreateShortFromTrend }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -77,20 +77,36 @@ export default function DailyAutoTrends({ onCreateProjectFromTrend }) {
                 <p className="mt-2 text-xs text-zinc-300">{topic.viralHook}</p>
                 <p className="mt-2 text-[11px] text-zinc-500">Source: {topic.sourceTitle}</p>
               </div>
-              <button
-                onClick={() =>
-                  onCreateProjectFromTrend({
-                    title: topic.movieConceptTitle || topic.sourceTitle,
-                    seedTopic: `${topic.movieConceptTitle}: ${topic.viralHook}`,
-                    genre: topic.genre || 'Hollywood Sci-Fi',
-                    durationMinutes: topic.suggestedDurationMin || 10
-                  })
-                }
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-cinema-accent px-3 py-2 text-xs font-semibold text-black hover:bg-amber-400"
-              >
-                <Film className="h-4 w-4" />
-                Create Movie Plan from This
-              </button>
+              <div className="mt-4 flex gap-2">
+                <button
+                  onClick={() =>
+                    onCreateProjectFromTrend({
+                      title: topic.movieConceptTitle || topic.sourceTitle,
+                      seedTopic: `${topic.movieConceptTitle}: ${topic.viralHook}`,
+                      genre: topic.genre || 'Hollywood Sci-Fi',
+                      durationMinutes: topic.suggestedDurationMin || 10
+                    })
+                  }
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-cinema-accent px-3 py-2 text-xs font-semibold text-black hover:bg-amber-400"
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  Movie Plan
+                </button>
+                {onCreateShortFromTrend && (
+                  <button
+                    onClick={() =>
+                      onCreateShortFromTrend({
+                        seedTopic: `${topic.movieConceptTitle}: ${topic.viralHook}`,
+                        genre: topic.genre || 'Hollywood Sci-Fi'
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 rounded-lg bg-cinema-cyan px-3 py-2 text-xs font-semibold text-black hover:bg-cyan-300"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    Make Short (9:16)
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>

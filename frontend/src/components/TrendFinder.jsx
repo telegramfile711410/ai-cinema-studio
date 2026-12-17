@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Search, Flame, Film, RefreshCw, Database } from 'lucide-react';
+import { Search, Flame, Film, RefreshCw, Database, Zap } from 'lucide-react';
 import { searchYouTubeOutliers } from '../services/youtubeService';
 import { GENRE_RULEBOOKS } from '../presets/cinemaPresets';
 
-export default function TrendFinder({ onCreateProjectFromTrend }) {
+export default function TrendFinder({ onCreateProjectFromTrend, onCreateShortFromTrend }) {
   const [query, setQuery] = useState('Hindu mythology untold story');
   const [region, setRegion] = useState('IN');
   const [windowKey, setWindowKey] = useState('7d');
@@ -138,7 +138,7 @@ export default function TrendFinder({ onCreateProjectFromTrend }) {
               </div>
             </div>
 
-            <div className="border-t border-cinema-border p-3">
+            <div className="flex gap-2 border-t border-cinema-border p-3">
               <button
                 onClick={() =>
                   onCreateProjectFromTrend({
@@ -147,11 +147,25 @@ export default function TrendFinder({ onCreateProjectFromTrend }) {
                     genre: suggestedGenre
                   })
                 }
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-cinema-cyan/90 px-3 py-2 text-xs font-semibold text-black hover:bg-cinema-cyan"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-cinema-cyan/90 px-2.5 py-2 text-xs font-semibold text-black hover:bg-cinema-cyan"
               >
-                <Film className="h-4 w-4" />
-                Create Movie Plan from This
+                <Film className="h-3.5 w-3.5" />
+                Movie Plan
               </button>
+              {onCreateShortFromTrend && (
+                <button
+                  onClick={() =>
+                    onCreateShortFromTrend({
+                      seedTopic: `Viral Short (${item.outlierScore}x): "${item.title}"`,
+                      genre: suggestedGenre
+                    })
+                  }
+                  className="flex items-center justify-center gap-1 rounded-lg bg-cinema-accent px-2.5 py-2 text-xs font-semibold text-black hover:bg-amber-400"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  Make Short (9:16)
+                </button>
+              )}
             </div>
           </div>
         ))}

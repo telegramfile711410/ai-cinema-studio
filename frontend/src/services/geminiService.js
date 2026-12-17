@@ -1,4 +1,4 @@
-import { loadSettings, SUPPORTED_LANGUAGES } from '../db/settingsStore';
+import { loadSettings, resolveVideoLanguageInfo } from '../db/settingsStore';
 import { buildCinemaDirectorDirective, GENRE_RULEBOOKS } from '../presets/cinemaPresets';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -201,12 +201,9 @@ export function computeMovieParts(durationMinutes) {
   }));
 }
 
-export function getLanguageInstruction(uiLang) {
-  const found = SUPPORTED_LANGUAGES.find((l) => l.code === uiLang) || SUPPORTED_LANGUAGES[0];
-  if (found.code === 'en') {
-    return 'Write all creative planning, story explanations, and narration in English.';
-  }
-  return `Write all creative planning, story explanations, and narrator voice-over in ${found.geminiName}. However, ALL imagePrompt, i2vPrompt, referenceImagePrompt, and thumbnailPrompt fields MUST ALWAYS be written in copy-ready, professional English.`;
+export function getLanguageInstruction(videoLang, customLanguage = '') {
+  const info = resolveVideoLanguageInfo(videoLang, 'Male', customLanguage);
+  return `Write all Narration, In-Scene Dialogue, Subtitles, Story Explanations, and YouTube SEO Kit (Title, Description, Tags) strictly in ${info.geminiName}. However, ALL Text-to-Image (imagePrompt, referenceImagePrompt, thumbnailPrompt) and Image-to-Video (i2vPrompt) prompts MUST ALWAYS be written in crisp, copy-ready professional English.`;
 }
 
 export async function generateStage1Concept(project, uiLang, signal) {
@@ -313,7 +310,7 @@ export async function generateStage4AudioBeats(project, partNumber, uiLang, sign
   };
 
   const targetBeats = Math.max(4, Math.min(12, Math.round((project.durationMinutes <= 6 ? project.durationMinutes : 10) * 1.2)));
-  const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === uiLang) || SUPPORTED_LANGUAGES[0];
+  const langObj = resolveVideoLanguageInfo(uiLang, project.voiceGender, project.customLanguage);
 
   const prompt = `Create Stage 4 (Audio-First Narration, Dialogue & Beat Timing) for ${act.title}.
 Summary: ${act.summary}
