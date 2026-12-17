@@ -90,8 +90,8 @@ export default function SettingsModal({ isOpen, onClose, onSaved }) {
                 <Cpu className="h-3.5 w-3.5 text-cinema-cyan" />
                 Gemini Director Model ID
               </label>
-              <div className="mb-1.5 flex gap-1.5">
-                {['gemini-2.5-flash', 'gemini-2.5-pro'].map((preset) => (
+              <div className="mb-1.5 flex flex-wrap gap-1.5">
+                {['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-pro'].map((preset) => (
                   <button
                     key={preset}
                     type="button"

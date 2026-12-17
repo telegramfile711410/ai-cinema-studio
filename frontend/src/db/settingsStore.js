@@ -109,7 +109,7 @@ export const DEFAULT_SETTINGS = {
   TELEGRAM_BOT_TOKEN: '',
   TELEGRAM_CHAT_ID: '',
   LLM_PROVIDER: 'gemini',
-  GEMINI_MODEL_ID: 'gemini-2.5-flash',
+  GEMINI_MODEL_ID: 'gemini-3.5-flash-lite',
   GITHUB_MODEL_ID: 'gpt-4o-mini',
   GROQ_MODEL_ID: 'llama-3.3-70b-versatile',
   TTS_PROVIDER: 'edge',
@@ -124,7 +124,11 @@ export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    if (parsed.GEMINI_MODEL_ID === 'gemini-2.5-flash') {
+      parsed.GEMINI_MODEL_ID = 'gemini-3.5-flash-lite';
+    }
+    return { ...DEFAULT_SETTINGS, ...parsed };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

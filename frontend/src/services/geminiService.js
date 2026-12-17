@@ -117,7 +117,7 @@ export async function callGeminiJson({
     throw new Error('GEMINI_API_KEY is missing. Please add it in Settings (or configure GitHub Token / Groq Key).');
   }
 
-  const modelId = modelOverride || settings.GEMINI_MODEL_ID || 'gemini-2.5-flash';
+  const modelId = modelOverride || settings.GEMINI_MODEL_ID || 'gemini-3.5-flash-lite';
   const url = `${GEMINI_BASE}/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const generationConfig = {
@@ -170,6 +170,18 @@ export async function callGeminiJson({
       onRetry?.({ attempt, maxRetries, waitMs: backoffMs, status: res.status });
       await sleep(backoffMs);
       continue;
+    }
+
+    if (res.status === 404 && modelId !== 'gemini-3.5-flash-lite') {
+      return callGeminiJson({
+        prompt,
+        systemInstruction,
+        responseSchema,
+        modelOverride: 'gemini-3.5-flash-lite',
+        signal,
+        maxRetries,
+        onRetry
+      });
     }
 
     if (!res.ok) {
