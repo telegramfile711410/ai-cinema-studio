@@ -242,6 +242,13 @@ const GENRE_RULEBOOKS = {
 function runPromptQc(scenes = [], bible = {}) {
   const warnings = [];
   const chars = bible?.characters || [];
+  const worlds = bible?.worlds || [];
+  if (chars.length === 0) {
+    warnings.push('Stage 3 Bible missing Character Reference (characters[]).');
+  }
+  if (worlds.length === 0) {
+    warnings.push('Stage 3 Bible missing Background/World Reference (worlds[]).');
+  }
   for (const sc of scenes) {
     const i2v = String(sc.i2vPrompt || '');
     if (/\b(narrator says|voiceover|voice-over|narration:)\b/i.test(i2v) || /["“].{15,}["”]/.test(i2v)) {
@@ -316,8 +323,9 @@ Duration: ${duration_seconds} seconds
 
 STRICT RULES:
 1. Narration, Dialogue, Subtitles, and YouTube SEO in ${video_language}.
-2. stage3_bible MUST define exact English facialStructure, exactOutfit, and referenceImagePrompt for Strict Face & Identity Lock.
-3. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
+2. stage3_bible MUST define BOTH "characters" (exact English facialStructure, exactOutfit, referenceImagePrompt) AND "worlds" (exact English background/environment architecture, lighting, referenceImagePrompt) for 0-credit reference generation.
+3. FRESH TAKE RULE: Always generate unique, fresh scene choreography, camera angles, and descriptions (never reuse old static prompts).
+4. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {

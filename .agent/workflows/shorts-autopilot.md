@@ -8,10 +8,11 @@ Run a fast **30s–90s Vertical (9:16)** Short using **ONLY `cinema-studio-mcp`*
 
 ## Execution & Permission Checkpoints (Explain in Bengali!)
 1. **Research (`0` Credits):** If no topic given, call `find_youtube_outliers` and ask user to pick a topic.
-2. **Plan, Character Lock & Audio-First (`0` Credits):**
-   - Call `plan_cinema_project` (`aspect_ratio: "9:16"`, `video_language`, `voice_gender`).
+2. **Fresh Plan, Character + Background Lock & Audio-First (`0` Credits):**
+   - **FRESH PROMPT RULE:** Whenever creating a new video on an existing topic, ALWAYS write 100% fresh scene prompts, new Higgsfield camera angles, and new action choreography — NEVER reuse old prompts!
+   - Call `plan_cinema_project` (`aspect_ratio: "9:16"`, `video_language`, `voice_gender`) defining BOTH `characters` AND `worlds` (background) in `stage3_bible`.
    - Call `generate_tts_audio` (`speed: 1.15`) to measure real seconds & compute clip count.
-   - Call `generate_flow_storyboard` (`0` credits) for vertical reference frames.
+   - **MANDATORY 0-CREDIT REFERENCES:** ALWAYS generate BOTH **Character Reference PNG** AND **Background/World Reference PNG** first at **`0` credits** (`generate_flow_storyboard` or `flow_generate(type: "image", model: "Nano Banana 3")`) before spending any video credits!
 3. **Credit & Model Permission Gate (MANDATORY):**
    - Show exact clip count, **`x1` mode**, and recommended model (`Omni 1.2 Flash` or `Veo 3.1 - Lite`), and ask the user's permission before calling `generate_flow_clip`.
 4. **9:16 Video & Last-Frame Continuity:**
