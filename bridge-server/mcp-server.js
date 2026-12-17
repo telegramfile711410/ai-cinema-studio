@@ -224,10 +224,43 @@ server.tool(
   }
 );
 
-// 2. plan_cinema_project (9-Stage State & Gemini Planner)
+const GENRE_RULEBOOKS = {
+  'Hindu Mythology':
+    'Volumetric golden god-rays piercing temple incense mist, flickering diya oil-lamp practicals, celestial divine aura, golden/amber rim lighting on crowns/jewelry/astras, low-angle heroic framing, culturally accurate attire/tilak, STRICT Facial Identity Lock.',
+  'Hollywood Sci-Fi':
+    'Moody teal-and-amber or cold cyan/tungsten industrial rim lighting, volumetric fog spotlights, cockpit/HUD bounce light on faces, anamorphic widescreen framing, weathered brushed metal & grounded VFX (avoid plastic skin).',
+  '3D Animated Feature':
+    'High-end stylized 3D feature animation, global illumination, subsurface scattering, vibrant rim lighting, volumetric god-rays, expressive silhouettes.',
+  '2D Stylized/Ghibli Animation':
+    'Luminous hand-painted 2D anime watercolor sky, dappled sunlight through lush foliage, soft cel-shaded highlights, gentle breeze.',
+  'Horror & Mystery Thriller':
+    'Low-key chiaroscuro lighting, deep shadows, cold moonlight beams, flickering practical bulbs, unsettling negative space.',
+  'Historical/Documentary':
+    'Period-accurate natural daylight, candlelit interiors, dusty sunbeams, historically accurate costumes & tactile textures.'
+};
+
+function runPromptQc(scenes = [], bible = {}) {
+  const warnings = [];
+  const chars = bible?.characters || [];
+  for (const sc of scenes) {
+    const i2v = String(sc.i2vPrompt || '');
+    if (/\b(narrator says|voiceover|voice-over|narration:)\b/i.test(i2v) || /["“].{15,}["”]/.test(i2v)) {
+      warnings.push(`Scene ${sc.sceneNumber}: Narrator speech leaked into video prompt.`);
+    }
+    for (const ch of chars) {
+      const token = String(ch.exactOutfit || '').split(/\s+/).find((w) => w.length > 4);
+      if (token && !i2v.toLowerCase().includes(token.toLowerCase())) {
+        warnings.push(`Scene ${sc.sceneNumber}: Locked outfit anchor (${token}) for ${ch.name || ch.id} may be missing.`);
+      }
+    }
+  }
+  return warnings;
+}
+
+// 2. plan_cinema_project (9-Stage State, Character Lock, Higgsfield Camera & QC)
 server.tool(
   'plan_cinema_project',
-  'Create or update a 9-Stage Cinema Studio project manifest (project.json) in bridge-server/projects/<project_id>/ using Gemini or structured state.',
+  'Create or update a 9-Stage Cinema Studio project manifest (project.json) with Strict Character Face Lock, Genre Rulebooks, Higgsfield Camera Rigs, 9-Point I2V prompts, and QC validation.',
   {
     project_id: z.string().min(1),
     topic: z.string().min(1),
@@ -236,9 +269,11 @@ server.tool(
     voice_gender: z.enum(['Male', 'Female']).default('Male'),
     aspect_ratio: z.enum(['16:9', '9:16']).default('9:16'),
     duration_seconds: z.number().int().min(15).max(7200).default(30),
+    camera_movement: z.string().default('Slow Push-In (Dolly)'),
+    lens_format: z.string().default('Anamorphic Widescreen (35mm/50mm, oval bokeh)'),
     stage_data: z.record(z.any()).optional()
   },
-  async ({ project_id, topic, genre, video_language, voice_gender, aspect_ratio, duration_seconds, stage_data }) => {
+  async ({ project_id, topic, genre, video_language, voice_gender, aspect_ratio, duration_seconds, camera_movement, lens_format, stage_data }) => {
     const projectDir = path.join(PROJECTS_ROOT, project_id);
     fs.mkdirSync(projectDir, { recursive: true });
     const manifestPath = path.join(projectDir, 'project.json');
@@ -248,6 +283,7 @@ server.tool(
       existing = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
     }
 
+    const rulebook = GENRE_RULEBOOKS[genre] || GENRE_RULEBOOKS['Hindu Mythology'];
     const updated = {
       ...existing,
       project_id,
@@ -257,11 +293,13 @@ server.tool(
       voice_gender,
       aspect_ratio,
       duration_seconds,
+      camera_movement,
+      lens_format,
+      genre_rulebook: rulebook,
       updatedAt: new Date().toISOString(),
       ...(stage_data ? { stages: { ...(existing.stages || {}), ...stage_data } } : {})
     };
 
-    // If GEMINI_API_KEY is available and no stage_data provided, auto-generate 9-Stage blueprint
     const geminiKey = process.env.GEMINI_API_KEY?.trim();
     if (geminiKey && !stage_data && !existing.stages) {
       try {
@@ -270,13 +308,16 @@ server.tool(
         const prompt = `Create a 9-Stage Cinema Studio JSON plan for:
 Topic: "${topic}"
 Genre: ${genre}
+Genre Rulebook: ${rulebook}
+Camera Rig: ${camera_movement} | Lens: ${lens_format}
 Video Language: ${video_language} (${voice_gender})
 Aspect Ratio: ${aspect_ratio}
 Duration: ${duration_seconds} seconds
 
-Rules:
-- Narration, Dialogue, Subtitles, and YouTube SEO in ${video_language}.
-- ALL imagePrompt and i2vPrompt in crisp English (never put spoken text inside video prompts, enforce 9-Point single-action rule).
+STRICT RULES:
+1. Narration, Dialogue, Subtitles, and YouTube SEO in ${video_language}.
+2. stage3_bible MUST define exact English facialStructure, exactOutfit, and referenceImagePrompt for Strict Face & Identity Lock.
+3. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {
@@ -297,8 +338,10 @@ Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4
       }
     }
 
+    const qcWarnings = runPromptQc(updated.stages?.stage5_7_scenes || [], updated.stages?.stage3_bible || {});
+    updated.qc_warnings = qcWarnings;
     fs.writeFileSync(manifestPath, JSON.stringify(updated, null, 2), 'utf-8');
-    return jsonText({ ok: true, manifest_path: manifestPath, project: updated });
+    return jsonText({ ok: true, manifest_path: manifestPath, qc_warnings: qcWarnings, project: updated });
   }
 );
 
