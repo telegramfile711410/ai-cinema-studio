@@ -11,6 +11,7 @@ import {
   reviseSingleScene
 } from '../services/geminiService';
 import { GENRE_RULEBOOKS, VIDEO_PLATFORMS } from '../presets/cinemaPresets';
+import { SUPPORTED_LANGUAGES } from '../db/settingsStore';
 import CinemaDirectorPanel from './CinemaDirectorPanel';
 import BibleManager from './BibleManager';
 import AudioFirstPlanner from './AudioFirstPlanner';
@@ -40,6 +41,7 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
 
   const locks = project.locks || {};
   const parts = computeMovieParts(project.durationMinutes);
+  const effectiveLang = project.videoLanguage || uiLang || 'bn';
 
   const isStageUnlocked = (num) => {
     if (num === 1) return true;
@@ -73,19 +75,19 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
     try {
       if (stageNum === 1) {
         setLoadingMsg('Generating Stage 1 Concept...');
-        const stage1 = await generateStage1Concept(project, uiLang, signal);
+        const stage1 = await generateStage1Concept(project, effectiveLang, signal);
         onUpdateProject({ ...project, title: stage1.title || project.title, stage1 });
       } else if (stageNum === 2) {
         setLoadingMsg('Architecting Full Story & Acts...');
-        const stage2 = await generateStage2Architecture(project, uiLang, signal);
+        const stage2 = await generateStage2Architecture(project, effectiveLang, signal);
         onUpdateProject({ ...project, stage2 });
       } else if (stageNum === 3) {
         setLoadingMsg('Building Character, Creature & World Bible...');
-        const stage3 = await generateStage3Bible(project, uiLang, signal);
+        const stage3 = await generateStage3Bible(project, effectiveLang, signal);
         onUpdateProject({ ...project, stage3 });
       } else if (stageNum === 4) {
         setLoadingMsg(`Generating Audio-First Beats for Part ${activePart}...`);
-        const res = await generateStage4AudioBeats(project, activePart, uiLang, signal);
+        const res = await generateStage4AudioBeats(project, activePart, effectiveLang, signal);
         const otherBeats = (project.audioBeats || []).filter((b) => b.partNumber !== activePart);
         const partBeats = (res.beats || []).map((b) => ({ ...b, partNumber: activePart }));
         onUpdateProject({ ...project, audioBeats: [...otherBeats, ...partBeats] });
@@ -101,7 +103,7 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
           project,
           partNumber: activePart,
           beats: partBeats,
-          uiLang,
+          uiLang: effectiveLang,
           signal,
           existingScenes: existingPartScenes,
           existingContinuity: project.continuityState,
@@ -119,7 +121,7 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
         });
       } else if (stageNum === 8) {
         setLoadingMsg('Generating Subtitles & YouTube SEO Kit...');
-        const stage8 = await generateStage8SeoAndPlan(project, uiLang, signal);
+        const stage8 = await generateStage8SeoAndPlan(project, effectiveLang, signal);
         onUpdateProject({ ...project, stage8 });
       }
     } catch (err) {
@@ -147,7 +149,7 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
     setError('');
     setLoadingMsg(`Revising Scene #${scene.sceneNumber}...`);
     try {
-      const revised = await reviseSingleScene({ project, scene, issueDescription, uiLang });
+      const revised = await reviseSingleScene({ project, scene, issueDescription, uiLang: effectiveLang });
       const updatedScenes = (project.scenes || []).map((s) =>
         s.sceneNumber === scene.sceneNumber ? { ...s, ...revised } : s
       );
@@ -234,7 +236,21 @@ export default function NineStageStepper({ project, uiLang, onUpdateProject }) {
       <div className="rounded-2xl border border-cinema-border bg-cinema-panel p-5 space-y-5">
         {activeStage === 1 && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
+              <div>
+                <label className="mb-1 block text-xs text-zinc-400">Video Language (ভিডিওর ভাষা)</label>
+                <select
+                  value={effectiveLang}
+                  onChange={(e) => onUpdateProject({ ...project, videoLanguage: e.target.value })}
+                  className="w-full rounded-lg border border-cinema-border bg-cinema-bg px-3 py-2 text-sm text-white"
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="mb-1 block text-xs text-zinc-400">Genre</label>
                 <select

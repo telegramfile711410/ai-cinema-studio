@@ -7,7 +7,7 @@ import {
   measureAudioBlobDuration
 } from '../services/audioService';
 import { saveMediaBlob } from '../db/cinemaDb';
-import { EDGE_VOICES, loadSettings, saveSettings } from '../db/settingsStore';
+import { EDGE_VOICES, SUPPORTED_LANGUAGES, loadSettings, saveSettings } from '../db/settingsStore';
 
 export default function AudioFirstPlanner({
   project,
@@ -20,7 +20,10 @@ export default function AudioFirstPlanner({
 }) {
   const [busyBeatId, setBusyBeatId] = useState(null);
   const [ttsProvider, setTtsProvider] = useState(() => loadSettings().TTS_PROVIDER || 'edge');
-  const [edgeVoice, setEdgeVoice] = useState(() => loadSettings().EDGE_VOICE_ID || 'bn-BD-NabanitaNeural');
+  const [edgeVoice, setEdgeVoice] = useState(() => {
+    const langObj = SUPPORTED_LANGUAGES.find((l) => l.code === project?.videoLanguage);
+    return langObj?.defaultEdgeVoice || loadSettings().EDGE_VOICE_ID || 'bn-BD-NabanitaNeural';
+  });
   const [error, setError] = useState('');
 
   const handleSpeedChange = (val) => {

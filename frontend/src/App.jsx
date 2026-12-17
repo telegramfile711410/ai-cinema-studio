@@ -10,7 +10,8 @@ import {
   Upload,
   CloudUpload,
   Globe,
-  Image
+  Image,
+  Zap
 } from 'lucide-react';
 import {
   exportProjectAsJson,
@@ -29,6 +30,7 @@ import { syncProjectToGitHub } from './services/githubSyncService';
 import TrendFinder from './components/TrendFinder';
 import DailyAutoTrends from './components/DailyAutoTrends';
 import FreeMediaHub from './components/FreeMediaHub';
+import ShortsStudio from './components/ShortsStudio';
 import NineStageStepper from './components/NineStageStepper';
 import AutopilotDashboard from './components/AutopilotDashboard';
 import SettingsModal from './components/SettingsModal';
@@ -39,16 +41,18 @@ function createBlankProject(overrides = {}) {
     title: overrides.title || 'Untitled AI Cinema Epic',
     seedTopic: overrides.seedTopic || '',
     genre: overrides.genre || 'Hindu Mythology',
+    videoLanguage: overrides.videoLanguage || loadSettings().UI_LANGUAGE || 'bn',
     durationMinutes: overrides.durationMinutes || 10,
-    aspectRatio: '16:9',
+    aspectRatio: overrides.aspectRatio || '16:9',
     targetPlatform: 'google-flow-ai',
     ttsSpeed: 1.12,
     burnSubtitles: false,
     currentStage: 1,
     locks: {},
     cinemaDefaults: {},
+    stage1: overrides.stage1 || undefined,
     audioBeats: [],
-    scenes: [],
+    scenes: overrides.scenes || [],
     updatedAt: Date.now()
   };
 }
@@ -293,6 +297,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl gap-1 px-4 pb-2">
           {[
             { id: 'studio', label: 'Cinema Studio (9-Stage)', icon: Clapperboard },
+            { id: 'shorts', label: 'Shorts Studio (9:16)', icon: Zap },
             { id: 'trends', label: 'YouTube Outlier Finder', icon: TrendingUp },
             { id: 'daily', label: 'Daily Auto-Research', icon: Sparkles },
             { id: 'media', label: 'Free Media & B-Roll', icon: Image },
@@ -325,6 +330,7 @@ export default function App() {
         {tab === 'studio' && activeProject && (
           <NineStageStepper project={activeProject} uiLang={uiLang} onUpdateProject={updateProject} />
         )}
+        {tab === 'shorts' && <ShortsStudio onSaveToFullStudio={handleNewProject} />}
         {tab === 'trends' && <TrendFinder onCreateProjectFromTrend={handleNewProject} />}
         {tab === 'daily' && <DailyAutoTrends onCreateProjectFromTrend={handleNewProject} />}
         {tab === 'media' && <FreeMediaHub />}
