@@ -250,9 +250,32 @@ Logline: ${project.stage1?.logline}
 Central Conflict: ${project.stage1?.centralConflict}
 ${getLanguageInstruction(uiLang)}
 
+STRICT 13-POINT CORE STORY DEVELOPMENT & CAUSE-AND-EFFECT RULES:
+Build the narrative cleanly through these 13 mandatory story beats:
+1. Strong opening hook
+2. Main character introduction
+3. Main objective
+4. Central mystery or conflict
+5. Emotional connection
+6. Rising tension
+7. Obstacles and danger
+8. Character development
+9. Unexpected twists
+10. Major revelation
+11. Climax
+12. Emotional resolution
+13. Memorable ending
+
+MANDATORY LOGIC CONSTRAINTS:
+- Every major event must follow strict cause-and-effect logic: connect directly to earlier setups or meaningfully influence later events.
+- Strictly avoid random twists, unnecessary characters, repetitive scenes, and unexplained story developments.
+
 Return strict JSON:
 {
   "premise": "string",
+  "thirteenPointBeatSheet": [
+    { "beatNumber": 1, "beatName": "Strong opening hook", "storyEvent": "string", "causeAndEffectLink": "string" }
+  ],
   "characterArcs": ["string"],
   "twists": ["string"],
   "climax": "string",

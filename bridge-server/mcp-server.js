@@ -323,9 +323,10 @@ Duration: ${duration_seconds} seconds
 
 STRICT RULES:
 1. Narration, Dialogue, Subtitles, and YouTube SEO in ${video_language}.
-2. stage3_bible MUST define BOTH "characters" (exact English facialStructure, exactOutfit, referenceImagePrompt) AND "worlds" (exact English background/environment architecture, lighting, referenceImagePrompt) for 0-credit reference generation.
-3. FRESH TAKE RULE: Always generate unique, fresh scene choreography, camera angles, and descriptions (never reuse old static prompts).
-4. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
+2. STRICT 13-POINT STORY DEVELOPMENT & CAUSE-AND-EFFECT RULE: stage2_architecture MUST build a logical cause-and-effect story covering all 13 beats (1. Strong opening hook, 2. Main character introduction, 3. Main objective, 4. Central mystery/conflict, 5. Emotional connection, 6. Rising tension, 7. Obstacles & danger, 8. Character development, 9. Unexpected twists, 10. Major revelation, 11. Climax, 12. Emotional resolution, 13. Memorable ending). Every major event must connect to earlier setups or influence later events; strictly avoid random twists, unnecessary characters, repetitive scenes, and unexplained developments.
+3. stage3_bible MUST define BOTH "characters" (exact English facialStructure, exactOutfit, referenceImagePrompt) AND "worlds" (exact English background/environment architecture, lighting, referenceImagePrompt) for 0-credit reference generation.
+4. FRESH TAKE RULE: Always generate unique, fresh scene choreography, camera angles, and descriptions (never reuse old static prompts).
+5. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {
