@@ -208,7 +208,7 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
   if (activePhase !== 'IDLE') {
     return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
   }
-  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', burnSubtitles = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
+  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', burnSubtitles = false, removeWatermark = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
   if (!projectId || !scenes.length) {
     return res.status(400).json({ error: 'projectId and scenes are required' });
   }
@@ -276,6 +276,8 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
           narrationAudioPaths: savedAudioPaths,
           srtPath,
           burnSubtitles,
+          removeWatermark,
+          normalizeLoudness: true,
           colorGrade,
           format,
           videoLanguage,

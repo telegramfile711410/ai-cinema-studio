@@ -29,6 +29,7 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
   const [logs, setLogs] = useState([]);
   const [privacyStatus, setPrivacyStatus] = useState('private');
   const [colorGrade, setColorGrade] = useState('none');
+  const [removeWatermark, setRemoveWatermark] = useState(true);
   const [mcpServer, setMcpServer] = useState('flow');
   const [mcpToolName, setMcpToolName] = useState('flow_generate');
   const [mcpArgsJson, setMcpArgsJson] = useState('{}');
@@ -79,6 +80,7 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
         format: project.aspectRatio === '9:16' ? 'shorts' : 'movie',
         videoLanguage: project.videoLanguage || 'bn',
         burnSubtitles: Boolean(project.burnSubtitles),
+        removeWatermark,
         colorGrade,
         srtContent: project.srtContent || generateSrtFromBeats(project.audioBeats || []),
         scenes: project.scenes || [],
@@ -255,6 +257,15 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
                   <option value="noir-thriller">Noir Thriller</option>
                   <option value="ghibli-warm">Ghibli Warm</option>
                 </select>
+                <label className="flex items-center gap-1.5 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={removeWatermark}
+                    onChange={(e) => setRemoveWatermark(e.target.checked)}
+                    className="accent-amber-500"
+                  />
+                  Remove Veo Watermark
+                </label>
                 <button
                   onClick={handleQueueBridgeProduction}
                   disabled={busyAction === 'production'}

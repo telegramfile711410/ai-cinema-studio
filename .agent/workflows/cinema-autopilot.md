@@ -1,42 +1,44 @@
 ---
-description: Universal AI Cinema Autopilot Workflow (5m-120m Films, Audio-First Sync, Higgsfield Camera Rigs, 9-Stage Gates & cinema-studio-mcp)
+description: Universal AI Cinema Autopilot Workflow (0-Credit Storyboard-First flow-mcp + cinema-studio-mcp Hybrid System)
 ---
 
 # Universal AI Cinema Studio Autopilot Workflow
 
-Use the `cinema-studio-mcp` tools (`find_youtube_outliers`, `generate_tts_audio`, `generate_flow_clip`, `extract_last_frame`, `assemble_movie_part`, `upload_youtube_draft`) in strict order.
+Combine **`flow-mcp`** (`flow_status`, `flow_character`, `flow_generate`, `flow_agent_images`, `flow_wait`, `flow_download`) with **`cinema-studio-mcp`** (`find_youtube_outliers`, `generate_tts_audio`, `assemble_movie_part`, `upload_youtube_draft`) for maximum credit safety and zero-cost post-production. *(If `flow-mcp` is not active, fall back to `cinema-studio-mcp:generate_flow_clip`.)*
 
 ## Language & Prompt Rules
 - Confirm or ask the user for **`video_language`** (`bn`, `hi`, `en-IN`, `en-US`, `ta`, `te`, `mr`, `es`, or custom) and **`voice_gender`** (`Male` / `Female`) in Stage 1, and pass them to `generate_tts_audio` and `assemble_movie_part`.
-- Explain all creative plans, checkpoints, and summaries to the user in **Bengali (বাংলা)**, while writing Narration, Dialogue, Subtitles, and YouTube SEO Kit in the selected `video_language`.
+- Explain all creative plans, credit estimates, checkpoints, and summaries in **Bengali (বাংলা)**, while writing Narration, Dialogue, Subtitles, and YouTube SEO Kit in the selected `video_language`.
 - Write ALL **Image (T2I)** and **Image-to-Video (I2V)** prompts strictly in crisp, copy-ready **English**.
-- **Strict Separation Rule:** NEVER insert spoken narrator voice-over or dialogue text inside any `generate_flow_clip` video prompt.
+- **Strict Separation Rule:** NEVER insert spoken narrator voice-over or dialogue text inside any video prompt.
 
 ---
 
-## Higgsfield-Style Camera Rigs & Genre Rulebooks (Auto-Injected)
+## Higgsfield-Style Camera Rigs & Genre Rulebooks
 - **Camera Movements:** `Static Tripod`, `Slow Push-In`, `Pull-Back Reveal`, `Crane Rise`, `FPV Drone Dive`, `360 Bullet-Time Orbit`, `Steadicam Tracking`, `Handheld Tension`, `Anamorphic Rack Focus`.
 - **Lenses:** `24mm IMAX`, `35mm/50mm Anamorphic`, `85mm Portrait`, `100mm Macro`.
-- **Hindu Mythology (`color_grade: "golden_myth"`):** Volumetric golden god-rays, flickering `diya`/firelight, celestial divine aura, golden/amber rim lighting on crowns/jewelry/`astras`, low-angle heroic framing, culturally authentic attire/`tilak`.
-- **Hollywood Sci-Fi (`color_grade: "teal_amber"`):** Moody teal-and-amber / cyan-tungsten industrial rim light, volumetric fog spotlights, cockpit/HUD face bounce light, anamorphic widescreen framing, weathered metal & realistic VFX (avoid plastic look or cheap CGI).
-- **Other Presets:** Epic Fantasy, Emotional Drama, Horror/Thriller (`noir`), Historical/Documentary, 2D Ghibli (`ghibli_warm`), 3D Animated.
+- **Hindu Mythology (`golden_myth`):** Volumetric golden god-rays, flickering `diya`/firelight, celestial aura, golden/amber rim lighting on crowns/jewelry/`astras`, low-angle heroic framing, culturally authentic attire/`tilak`.
+- **Hollywood Sci-Fi (`teal_amber`):** Moody teal-and-amber / cyan-tungsten rim light, volumetric fog spotlights, cockpit/HUD face bounce light, anamorphic widescreen framing, weathered metal & grounded VFX.
 
 ---
 
-## 9-Stage Gated Production Order
+## Hybrid 0-Credit-First Production Order
 
-1. **Stage 1 — Concept & Config:** Define Genre, Duration (`5m–120m`), Aspect Ratio (`16:9` / `9:16`), Title, Logline, Hook, Conflict. Optionally call `find_youtube_outliers` first.
-2. **Stage 2 — Full Story Architecture:** Cause-and-effect plot, character arcs, twists, climax, resolution, and modular **~10–12 min Part/Act** splits for long movies.
-3. **Stage 3 — Character, Creature & World Bible (LOCKABLE):** Lock exact facial structure, eyes, hair, attire, props, and absolute PNG paths (`ref_images`).
-   - **No Face Change Rule:** Always pass locked reference PNGs into `generate_flow_clip` (`ref_images`) and preserve facial identity across every clip.
-   - **Approval & Credit Gate Rule:** For ALL movies and before running `generate_flow_clip` batch loops, ALWAYS pause after Stage 3/4, show total clip count, confirm **`x1` output mode**, recommend the best Flow model (**`Omni 1.2 Flash`** / **`Veo Fast`** for regular scenes, **`Veo Quality`** only for key hero scenes), and ask for the user's permission in Bengali.
-4. **Stage 4 — Audio-First Narration, Dialogue & SFX:** Call `generate_tts_audio` FIRST (default `speed: 1.12`, `lang: "bn"`) to measure real `duration_sec` and lock `recommended_clips` per beat.
-5. **Stage 5–7 — Batched Scenes + T2I + Mandatory 9-Point I2V:**
-   - Generate in batches of **5–8 scenes**, passing `continuityState` (injuries, active props, weather, time of day, lighting) and `plannedExitState` between scenes.
-   - Every `generate_flow_clip` prompt MUST follow the **9-Point Rule**: (1) Starting frame, (2) Subject position, (3) Facing direction, (4) Single primary action ONLY, (5) Movement direction, (6) Camera movement & lens, (7) Environmental movement, (8) Ending frame, (9) Continuity link.
-   - Keep `use_prev_last_frame: true` so `extract_last_frame` chains scenes seamlessly.
-6. **Stage 8 — Subtitles, Assembly & Draft Upload:**
-   - Generate `.srt` subtitles from Stage 4 beats + YouTube Title, Description, Tags, and Thumbnail Prompt.
-   - Call `assemble_movie_part` (Low-RAM sequential lock; never run simultaneously with Flow AI).
-   - Call `upload_youtube_draft` with `privacy: "private"` (never auto-publish publicly).
-7. **Stage 9 — Single-Scene Revision:** If a clip has face drift or morphing, regenerate ONLY that scene with simplified primary action.
+1. **Stage 1–2 — Concept, Architecture & Session Check (`0` Credits):**
+   - Optionally call `find_youtube_outliers`. Define Genre, Duration (`5m–120m`), Aspect Ratio (`16:9`/`9:16`), and modular ~10–12 min Part splits.
+   - Call `flow_status` (`0` credits) to verify Flow login, remaining credits, and project state (or `flow_new_project`).
+2. **Stage 3 — Character & World Bible Lock (`0` Credits):**
+   - Lock exact facial structure, eyes, hair, attire, props. Use `flow_character` / `flow_character_edit` (`0` credits) so faces never morph across cuts.
+3. **Stage 4 — Audio-First Narration (`0` Flow Credits):**
+   - Call `cinema-studio-mcp:generate_tts_audio` (`video_language`, `voice_gender`, `speed: 1.12`) to measure exact `duration_sec` and lock clip count per beat.
+4. **Stage 5–6 — 0-Credit Storyboard First (`Nano Banana 3`):**
+   - Generate all scene still frames FIRST at **`0` credits** using `flow_generate(type: "image", model: "Nano Banana 3")` or `flow_agent_images` (with `reference_images` / `reference_previous`).
+5. **Credit & Model Permission Gate (MANDATORY BEFORE VIDEO):**
+   - Check remaining credits from `flow_status`, calculate `max_credits`, confirm **`x1` output mode**, recommend **`Omni 1.2 Flash` (`360p` -> free `720p` upscale)** or **`Veo 3.1 - Lite` (-> free `1080p Full HD` upscale)**, and ask the user's permission in Bengali before generating video.
+6. **Stage 7 — Video Generation & Free Upscale (`flow_generate` + `flow_wait` + `flow_download`):**
+   - Enforce **9-Point I2V Rule** (1 primary action per clip). Pass `first_frame` (the 0-credit image or previous `.mp4`), `chain_previous: true`, and `max_credits`.
+   - Use `flow_wait` for `task_id` jobs, then `flow_download(quality: "upscaled")` (`0` credits for `720p` / `1080p`!).
+7. **Stage 8 — Free Local Post-Production (`0` Credits):**
+   - Call `cinema-studio-mcp:assemble_movie_part` with `burn_subtitles: true` (`Nirmala UI` Indic Unicode), `normalize_loudness: true` (`-14 LUFS`), `remove_watermark: true` (`delogo`), and `color_grade`.
+   - Call `upload_youtube_draft(privacy: "private")`.
+8. **Stage 9 — Single-Scene Revision:** Fix any flawed clip individually without restarting.

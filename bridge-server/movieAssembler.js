@@ -61,6 +61,8 @@ export async function assemblePart({
   colorGrade = 'none',
   format = 'movie',
   videoLanguage = 'bn',
+  removeWatermark = false,
+  normalizeLoudness = true,
   logger = console.log
 }) {
   const outputDir = path.join(projectDir, 'output');
@@ -118,6 +120,10 @@ export async function assemblePart({
   if (format === 'shorts') {
     vfFilters.push('scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1');
   }
+  if (removeWatermark) {
+    // Lightweight bottom-right corner delogo for Veo/Flow watermark
+    vfFilters.push('delogo=x=iw-160:y=ih-55:w=150:h=45');
+  }
   if (COLOR_GRADE_FILTERS[colorGrade]) {
     vfFilters.push(COLOR_GRADE_FILTERS[colorGrade]);
   }
@@ -142,10 +148,11 @@ export async function assemblePart({
     args.push('-c:v', 'copy');
   }
 
+  const lufsFilter = normalizeLoudness ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : '';
   if (mergedAudioPath && bgmPath && fs.existsSync(bgmPath)) {
     args.push(
       '-filter_complex',
-      '[1:a]volume=1.0[narr];[2:a]volume=0.18[bgm];[narr][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+      `[1:a]volume=1.0[narr];[2:a]volume=0.18[bgm];[narr][bgm]amix=inputs=2:duration=first:dropout_transition=2${lufsFilter}[aout]`,
       '-map',
       '0:v:0',
       '-map',
@@ -154,6 +161,9 @@ export async function assemblePart({
       'aac'
     );
   } else if (mergedAudioPath) {
+    if (normalizeLoudness) {
+      args.push('-af', 'loudnorm=I=-14:TP=-1.5:LRA=11');
+    }
     args.push('-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-shortest');
   }
 

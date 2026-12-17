@@ -1,28 +1,26 @@
 ---
-description: Hands-free 30s-90s Vertical 9:16 Viral Shorts Autopilot using cinema-studio-mcp
+description: Hands-free 30s-90s Vertical 9:16 Viral Shorts Autopilot (0-Credit Storyboard-First flow-mcp + cinema-studio-mcp)
 ---
 
 # Shorts Autopilot Workflow (`/shorts-autopilot`)
 
-Execute a fast, hands-free **30s–90s Vertical (9:16)** viral Short in any chosen `video_language` (`bn`, `hi`, `en-IN`, `en-US`, `ta`, `te`, `mr`, `es`) and `voice_gender` (`Male` / `Female`) using `cinema-studio-mcp`.
+Execute a **30s–90s Vertical (9:16)** viral Short in any `video_language` (`bn`, `hi`, `en-IN`, `en-US`, `ta`, `te`, `mr`, `es`) and `voice_gender` (`Male` / `Female`) combining **`flow-mcp`** and **`cinema-studio-mcp`**.
 
 ## Execution Order
-1. **Topic Discovery (`find_youtube_outliers`):**
-   - If the user did not supply a specific topic, call `find_youtube_outliers` to pick the highest-outlier viral hook.
-2. **Viral Hook Script & Character Face Lock:**
-   - Write a punchy retention script in `video_language`: **0–3s Scroll-Stopping Hook** → **Fast Escalation** → **Climax/Twist** → **Loopable CTA**.
-   - Lock 1–2 main characters/visual anchors with exact English facial/outfit descriptions and `ref_images` PNG paths (Strict No Face Change lock).
-3. **Audio-First Shorts TTS (`generate_tts_audio`):**
-   - Call `generate_tts_audio` with `video_language`, `voice_gender`, and crisp Shorts pace `speed: 1.15`.
-   - Measure `duration_sec` and split into snappy **4.5–6.5 second** vertical clips.
-4. **Credit & Model Permission Gate (MANDATORY BEFORE FLOW AI):**
-   - Before calling `generate_flow_clip`, calculate the total clip count, confirm **`x1` output mode** (never `x2`), recommend the best cost-efficient Flow model (**`Omni 1.2 Flash`** / **`Veo Fast`** at `720p` for Shorts; reserve Quality models only for hero shots), show the estimated generation count, and ask the user's permission in Bengali!
-5. **Vertical 9:16 Generation (`generate_flow_clip`):**
-   - Write all T2I & 9-Point I2V prompts in **English** with: `"vertical 9:16 framing, subject centered in upper-middle safe zone leaving bottom 25% clear for captions"`.
-   - NEVER include spoken narration inside video prompts.
-   - Pass `aspect_ratio: "9:16"`, locked `ref_images`, and `use_prev_last_frame: true` for seamless continuity.
-5. **1080×1920 Assembly (`assemble_movie_part`):**
-   - Call `assemble_movie_part` with `format: "shorts"`, `video_language`, `burn_subtitles: true`, punchy 2–4 word `.srt` captions, and genre `color_grade` (`golden_myth`, `teal_amber`, `ghibli_warm`, or `noir`).
-6. **Private Draft Upload (`upload_youtube_draft`):**
-   - Generate Shorts SEO Title (`#shorts`), Description, and Hashtags in `video_language`, then call `upload_youtube_draft` with `privacy: "private"`.
-7. **Summary:** Present the final output path, duration, and YouTube draft status in **Bengali**.
+1. **Topic & Session Check (`0` Credits):**
+   - Call `find_youtube_outliers` if no topic was supplied, and `flow_status` (`0` credits) to check remaining Flow credits.
+2. **Viral Hook Script & 0-Credit Character Lock:**
+   - Write a punchy script in `video_language`: **0–3s Hook** → **Fast Escalation** → **Climax/Twist** → **Loopable CTA**.
+   - Create/lock 1–2 characters with `flow_character` (`0` credits) to guarantee zero face drift.
+3. **Audio-First Shorts TTS (`0` Flow Credits):**
+   - Call `cinema-studio-mcp:generate_tts_audio` (`video_language`, `voice_gender`, `speed: 1.15`) to measure `duration_sec` and split into snappy **4.5–6.5s** clips.
+4. **0-Credit Vertical Storyboard (`Nano Banana 3`):**
+   - Generate all `9:16` still images first at **`0` credits** using `flow_generate(type: "image")` with `"vertical 9:16 framing, subject centered in upper-middle safe zone leaving bottom 25% clear for captions"`.
+5. **Credit & Model Permission Gate (MANDATORY BEFORE VIDEO):**
+   - Show remaining Flow credits, confirm **`x1` output mode**, recommend **`Omni 1.2 Flash` (`360p` -> free `720p` upscale)** or **`Veo 3.1 - Lite` (-> free `1080p` upscale)**, and ask the user's permission in Bengali!
+6. **9:16 Video Generation & Free Upscale:**
+   - Run `flow_generate(type: "video", first_frame=..., chain_previous=true, max_credits=...)` + `flow_wait` + `flow_download(quality: "upscaled")` (or `cinema-studio-mcp:generate_flow_clip` fallback).
+7. **1080×1920 Assembly (`0` Credits):**
+   - Call `cinema-studio-mcp:assemble_movie_part` with `format: "shorts"`, `video_language`, `burn_subtitles: true` (`Nirmala UI` + 2–4 word `.srt`), `remove_watermark: true`, `normalize_loudness: true` (`-14 LUFS`), and `color_grade`.
+8. **Private Draft Upload:**
+   - Call `upload_youtube_draft(privacy: "private")` and summarize in **Bengali**.

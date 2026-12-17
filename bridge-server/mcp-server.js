@@ -388,10 +388,12 @@ server.tool(
     video_language: z.string().optional().default('bn'),
     color_grade: z.enum(['none', 'golden_myth', 'teal_amber', 'ghibli_warm', 'noir']).default('none'),
     burn_subtitles: z.boolean().default(true),
+    remove_watermark: z.boolean().default(false),
+    normalize_loudness: z.boolean().default(true),
     bgm_path: z.string().optional(),
     srt_content: z.string().optional()
   },
-  async ({ project_id, part, format, video_language, color_grade, burn_subtitles, bgm_path, srt_content }) => {
+  async ({ project_id, part, format, video_language, color_grade, burn_subtitles, remove_watermark, normalize_loudness, bgm_path, srt_content }) => {
     if (activeFlowJobs > 0) {
       return jsonText({
         error: 'Sequential Low-RAM Lock: Flow AI generation is currently active. Wait until Flow jobs finish.'
@@ -450,6 +452,8 @@ server.tool(
       colorGrade: gradeMap[color_grade] || 'none',
       format,
       videoLanguage: video_language,
+      removeWatermark: remove_watermark,
+      normalizeLoudness: normalize_loudness,
       logger: (m) => console.error(m)
     });
 
