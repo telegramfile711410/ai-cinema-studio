@@ -1,11 +1,17 @@
 {
-  "flowUrl": "https://labs.google/fx/tools/flow",
+  "flowUrl": "https://flow.google.com",
+  "flowAgentCloseButton": "button[aria-label='Close']",
+  "flowAgentTogglePressed": "button[aria-label='Flow agent'][aria-pressed='true']",
   "newProjectButton": "button:has-text('New project'), button:has-text('Create')",
-  "promptTextarea": "textarea[placeholder*='prompt' i], textarea[aria-label*='prompt' i], div[contenteditable='true']",
+  "promptTextarea": "flow-rich-text-editor.prompt-input div.ProseMirror[role='textbox'][aria-label='What do you want to create?'], div[contenteditable='true'], textarea[placeholder*='prompt' i]",
+  "settingsTrigger": "button.settings-trigger-button[aria-label='Settings trigger']",
+  "videoModeRadio": "button.mat-button-toggle-button[role='radio']:has-text('Video')",
+  "aspectRatio16x9": "button.mat-button-toggle-button[role='radio']:has-text('16:9'), button:has-text('16:9')",
+  "aspectRatio9x16": "button.mat-button-toggle-button[role='radio']:has-text('9:16'), button:has-text('9:16')",
+  "ingredientsTrigger": "button.add-menu-trigger[aria-label='Add ingredients to the prompt box']",
+  "uploadMediaButton": "button.sidebar-upload-btn:has-text('Upload media')",
   "uploadReferenceInput": "input[type='file']",
-  "aspectRatio16x9": "button:has-text('16:9')",
-  "aspectRatio9x16": "button:has-text('9:16')",
-  "generateButton": "button:has-text('Generate'), button[aria-label*='Generate' i]",
+  "generateButton": "button.generate-icon-button[type='submit'][aria-label='Start generation'], button:has-text('Generate')",
   "downloadVideoButton": "button[aria-label*='Download' i], a[download], button:has-text('Download')",
   "generatingIndicator": "[data-status='generating'], text=/Generating|Processing/i"
 }

@@ -11,10 +11,10 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
     --remote-debugging-port=9222 \
     --user-data-dir="$PROFILE_DIR" \
-    "https://labs.google/fx/tools/flow" &
+    "https://flow.google.com" &
 else
   google-chrome \
     --remote-debugging-port=9222 \
     --user-data-dir="$PROFILE_DIR" \
-    "https://labs.google/fx/tools/flow" &
+    "https://flow.google.com" &
 fi
