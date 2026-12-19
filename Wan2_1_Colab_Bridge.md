@@ -21,7 +21,7 @@ It exposes:
 ## Cell 2: Mount Drive, Start Hybrid T4 API Server & Print Tunnel URL
 
 ```python
-import os, io, re, gc, time, base64, shutil, tempfile, subprocess, threading
+import os, io, re, gc, time, uuid, base64, shutil, tempfile, subprocess, threading
 import torch
 from PIL import Image
 from fastapi import FastAPI, HTTPException
@@ -150,20 +150,16 @@ class GenReq(BaseModel):
     aspect_ratio: str = "16:9"
     duration_sec: int = 5
 
-@app.get("/health")
-def health():
-    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-    vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 2) if torch.cuda.is_available() else 0
-    return {"status": "ready", "gpu": gpu_name, "vram_gb": vram_gb, "active_engine": _ACTIVE_ENGINE}
+_JOBS = {}
 
-@app.post("/generate")
-def generate_video(req: GenReq):
+def _run_job(job_id: str, req: GenReq):
     ref_img_path = None
-    out_mp4 = tempfile.mktemp(suffix=".mp4")
+    out_mp4 = os.path.join(tempfile.gettempdir(), f"wan_job_{job_id}.mp4")
     try:
+        _JOBS[job_id]["status"] = "running"
         if req.image_b64:
             img = Image.open(io.BytesIO(base64.b64decode(req.image_b64))).convert("RGB")
-            ref_img_path = tempfile.mktemp(suffix=".png")
+            ref_img_path = os.path.join(tempfile.gettempdir(), f"wan_ref_{job_id}.png")
             img.save(ref_img_path)
 
         with _gpu_lock:
@@ -176,16 +172,46 @@ def generate_video(req: GenReq):
             os.makedirs(DRIVE_BACKUP_DIR, exist_ok=True)
             shutil.copy2(out_mp4, os.path.join(DRIVE_BACKUP_DIR, f"clip_{int(time.time())}.mp4"))
 
-        with open(out_mp4, "rb") as f:
-            data = f.read()
-        return Response(content=data, media_type="video/mp4")
+        _JOBS[job_id]["video_path"] = out_mp4
+        _JOBS[job_id]["status"] = "done"
     except Exception as e:
         unload_active_pipeline()
-        raise HTTPException(status_code=500, detail=str(e))
+        _JOBS[job_id]["status"] = "failed"
+        _JOBS[job_id]["error"] = str(e)
     finally:
-        for p in (ref_img_path, out_mp4):
-            if p and os.path.exists(p):
-                os.remove(p)
+        if ref_img_path and os.path.exists(ref_img_path):
+            os.remove(ref_img_path)
+
+@app.get("/health")
+def health():
+    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+    vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 2) if torch.cuda.is_available() else 0
+    return {"status": "ready", "gpu": gpu_name, "vram_gb": vram_gb, "active_engine": _ACTIVE_ENGINE, "async": True}
+
+@app.post("/submit")
+def submit_job(req: GenReq):
+    job_id = uuid.uuid4().hex[:10]
+    _JOBS[job_id] = {"status": "queued", "video_path": None, "error": None}
+    threading.Thread(target=_run_job, args=(job_id, req), daemon=True).start()
+    return {"job_id": job_id, "status": "queued"}
+
+@app.get("/status/{job_id}")
+def job_status(job_id: str):
+    job = _JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"job_id": job_id, "status": job["status"], "error": job["error"]}
+
+@app.get("/download/{job_id}")
+def download_job(job_id: str):
+    job = _JOBS.get(job_id)
+    if not job or job["status"] != "done" or not job["video_path"] or not os.path.exists(job["video_path"]):
+        raise HTTPException(status_code=404, detail="Video not ready")
+    with open(job["video_path"], "rb") as f:
+        data = f.read()
+    os.remove(job["video_path"])
+    _JOBS.pop(job_id, None)
+    return Response(content=data, media_type="video/mp4")
 
 threading.Thread(target=lambda: uvicorn.run(app, host="0.0.0.0", port=7860, log_level="warning"), daemon=True).start()
 proc = subprocess.Popen(

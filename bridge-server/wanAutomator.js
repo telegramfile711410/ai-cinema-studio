@@ -96,15 +96,14 @@ export async function generateWanClip({
   }
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  logger(`[Wan 2.1] Sending scene to ${baseUrl}/generate (${aspectRatio}, ${durationSec}s)...`);
+  logger(`[Wan 2.1] Submitting async job to ${baseUrl}/submit (${aspectRatio}, ${durationSec}s)...`);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10 * 60 * 1000); // 10 min max for T4 GPU
+  const startTime = Date.now();
+  const maxWaitMs = 15 * 60 * 1000; // 15 min max for first-time weight download + T4 render
   try {
-    const resp = await fetch(`${baseUrl}/generate`, {
+    const submitResp = await fetch(`${baseUrl}/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
       body: JSON.stringify({
         prompt,
         image_b64: imageB64,
@@ -113,16 +112,50 @@ export async function generateWanClip({
       })
     });
 
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => '');
+    if (!submitResp.ok) {
+      const errText = await submitResp.text().catch(() => '');
       return {
         status: 'PAUSED_NEEDS_USER_ACTION',
-        reason: `Wan 2.1 Colab returned HTTP ${resp.status}: ${errText.slice(0, 200)}`,
-        next_step: 'Verify your Google Colab runtime is still active and re-run.'
+        reason: `Wan 2.1 Colab /submit returned HTTP ${submitResp.status}: ${errText.slice(0, 200)}`,
+        next_step: 'Verify your Google Colab runtime is still active and Cell 2 is running.'
       };
     }
 
-    const buf = Buffer.from(await resp.arrayBuffer());
+    const { job_id } = await submitResp.json();
+    if (!job_id) {
+      return {
+        status: 'PAUSED_NEEDS_USER_ACTION',
+        reason: 'Wan 2.1 Colab /submit did not return a job_id.',
+        next_step: 'Re-run Cell 2 in Google Colab.'
+      };
+    }
+    logger(`[Wan 2.1] Job ${job_id} queued on Colab T4. Polling status every 8s...`);
+
+    while (Date.now() - startTime < maxWaitMs) {
+      await new Promise((r) => setTimeout(r, 8000));
+      const stResp = await fetch(`${baseUrl}/status/${job_id}`);
+      if (!stResp.ok) continue;
+      const st = await stResp.json();
+      if (st.status === 'failed') {
+        return {
+          status: 'PAUSED_NEEDS_USER_ACTION',
+          reason: `Wan 2.1 Colab job ${job_id} failed: ${st.error || 'unknown error'}`,
+          next_step: 'Check Colab Cell 2 logs for VRAM/model errors.'
+        };
+      }
+      if (st.status === 'done') break;
+    }
+
+    const dlResp = await fetch(`${baseUrl}/download/${job_id}`);
+    if (!dlResp.ok) {
+      return {
+        status: 'PAUSED_NEEDS_USER_ACTION',
+        reason: `Wan 2.1 Colab /download/${job_id} returned HTTP ${dlResp.status}`,
+        next_step: 'Verify job completed in Colab and re-run.'
+      };
+    }
+
+    const buf = Buffer.from(await dlResp.arrayBuffer());
     if (buf.length < 10000) {
       return {
         status: 'PAUSED_NEEDS_USER_ACTION',
@@ -150,7 +183,5 @@ export async function generateWanClip({
       reason: `Could not reach Wan 2.1 Colab at ${baseUrl}: ${err.message}`,
       next_step: 'Start the Colab Bridge cell and ensure the tunnel URL is active.'
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
