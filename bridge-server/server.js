@@ -10,6 +10,7 @@ import { FlowAutomator } from './flowAutomator.js';
 import { assemblePart, imageToKenBurnsClip, mergeAllParts, probeAudioDuration } from './movieAssembler.js';
 import { getOAuthClient, uploadYouTubeDraft } from './youtubeUploader.js';
 import { callMcpStdio, loadMcpServersConfig } from './mcpBridge.js';
+import { classifySceneBatch, classifySceneEngine, generateWanClip } from './wanAutomator.js';
 
 const PORT = Number(process.env.PORT || 3456);
 const PROJECTS_ROOT = path.resolve('projects');
@@ -208,7 +209,7 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
   if (activePhase !== 'IDLE') {
     return res.status(409).json({ error: `Bridge busy in ${activePhase}` });
   }
-  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', burnSubtitles = false, karaokeCaptions = true, autoBgm = 'none', removeWatermark = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
+  const { projectId, aspectRatio = '16:9', format = 'movie', videoLanguage = 'bn', videoEngineMode = 'auto_hybrid', wanColabUrl = '', burnSubtitles = false, karaokeCaptions = true, autoBgm = 'none', removeWatermark = false, colorGrade = 'none', srtContent = '', scenes = [], refImages = {}, audioFiles = {} } = req.body;
   if (!projectId || !scenes.length) {
     return res.status(400).json({ error: 'projectId and scenes are required' });
   }
@@ -247,18 +248,50 @@ app.post('/api/autopilot/movie-run', async (req, res) => {
       const clipMapByPart = {};
       let prevLastFrame = null;
 
-      for (const sc of scenes) {
-        const result = await flow.generateSceneClip({
-          scene: sc,
-          projectDir,
-          refImagePaths: refPaths,
-          lastFramePath: prevLastFrame,
-          aspectRatio
-        });
-        prevLastFrame = result.lastFramePath || prevLastFrame;
+      for (let idx = 0; idx < scenes.length; idx++) {
+        const sc = scenes[idx];
         const partNum = sc.partNumber || 1;
+        const promptText = sc.i2vPrompt || sc.prompt || sc.imagePrompt || '';
+        const decision = classifySceneEngine({
+          prompt: promptText,
+          engineOverride: sc.engineOverride || 'auto',
+          mode: videoEngineMode,
+          sceneIndex: idx
+        });
+
         clipMapByPart[partNum] = clipMapByPart[partNum] || [];
-        if (result.videoPath) clipMapByPart[partNum].push(result.videoPath);
+        if (decision.engine === 'wan') {
+          broadcast('phase', `Scene ${sc.sceneId || idx + 1}: Routing to Wan 2.1 Colab Free (0 credits) — ${decision.reason}`);
+          const wanOutPath = path.join(projectDir, `part_${partNum}`, 'clips', `scene_${sc.sceneId || String(idx + 1).padStart(2, '0')}.mp4`);
+          const wanRes = await generateWanClip({
+            wanColabUrl,
+            prompt: promptText,
+            refImagePath: prevLastFrame || refPaths[0] || null,
+            aspectRatio,
+            durationSec: sc.durationSec || 5,
+            outPath: wanOutPath,
+            logger: (m) => broadcast('log', m)
+          });
+          if (wanRes.video_path) {
+            prevLastFrame = wanRes.last_frame_path || prevLastFrame;
+            clipMapByPart[partNum].push(wanRes.video_path);
+          } else {
+            broadcast('log', `[Wan 2.1 Warning] ${wanRes.reason} — falling back to Flow.`);
+            const result = await flow.generateSceneClip({ scene: sc, projectDir, refImagePaths: refPaths, lastFramePath: prevLastFrame, aspectRatio });
+            prevLastFrame = result.lastFramePath || prevLastFrame;
+            if (result.videoPath) clipMapByPart[partNum].push(result.videoPath);
+          }
+        } else {
+          const result = await flow.generateSceneClip({
+            scene: sc,
+            projectDir,
+            refImagePaths: refPaths,
+            lastFramePath: prevLastFrame,
+            aspectRatio
+          });
+          prevLastFrame = result.lastFramePath || prevLastFrame;
+          if (result.videoPath) clipMapByPart[partNum].push(result.videoPath);
+        }
       }
 
       // Release Chrome CDP before starting FFmpeg!
@@ -394,6 +427,22 @@ app.get('/api/projects/:projectId/video', (req, res) => {
     return res.status(404).json({ error: 'Rendered video not found yet for this project.' });
   }
   res.sendFile(target);
+});
+
+app.post('/api/wan/classify', (req, res) => {
+  const { scenes = [], mode = 'auto_hybrid', creditsPerFlowClip = 8 } = req.body || {};
+  const plan = classifySceneBatch(scenes, mode);
+  const flowCount = plan.filter((p) => p.engine === 'flow').length;
+  const wanCount = plan.filter((p) => p.engine === 'wan').length;
+  res.json({
+    mode,
+    totalScenes: plan.length,
+    flowScenes: flowCount,
+    wanScenes: wanCount,
+    estimatedFlowCredits: flowCount * creditsPerFlowClip,
+    creditsSavedByWan: wanCount * creditsPerFlowClip,
+    plan
+  });
 });
 
 app.post('/api/youtube/upload-draft', async (req, res) => {

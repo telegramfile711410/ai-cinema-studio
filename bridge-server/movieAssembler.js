@@ -156,16 +156,61 @@ export async function assemblePart({
     throw new Error(`No video clips found for Part ${partNumber}`);
   }
 
+  // Hybrid Engine Guard (Flow + Wan 2.1): probe resolutions & audio streams so mixed-engine concat never fails
+  const targetW = format === 'shorts' ? 1080 : 1280;
+  const targetH = format === 'shorts' ? 1920 : 720;
+  const clipMeta = await Promise.all(
+    validClips.map(async (p) => {
+      try {
+        const { stdout } = await execFileAsync('ffprobe', [
+          '-v',
+          'error',
+          '-show_entries',
+          'stream=codec_type,width,height',
+          '-of',
+          'json',
+          p
+        ]);
+        const streams = JSON.parse(stdout || '{}').streams || [];
+        const v = streams.find((s) => s.codec_type === 'video') || {};
+        const a = streams.find((s) => s.codec_type === 'audio');
+        return { path: p, width: v.width || 0, height: v.height || 0, hasAudio: Boolean(a) };
+      } catch {
+        return { path: p, width: 0, height: 0, hasAudio: false };
+      }
+    })
+  );
+
+  const needsNormalize = clipMeta.some(
+    (m) => m.width !== clipMeta[0].width || m.height !== clipMeta[0].height || m.hasAudio !== clipMeta[0].hasAudio
+  );
+
+  let clipsForConcat = validClips;
+  if (needsNormalize) {
+    logger(`Part ${partNumber}: mixed Flow/Wan clip specs detected — normalizing to ${targetW}x${targetH} 24fps...`);
+    clipsForConcat = [];
+    for (let i = 0; i < clipMeta.length; i++) {
+      const m = clipMeta[i];
+      const normPath = path.join(outputDir, `part_${partNumber}_norm_${String(i + 1).padStart(3, '0')}.mp4`);
+      const vf = `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p`;
+      const normArgs = m.hasAudio
+        ? ['-y', '-i', m.path, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-ar', '48000', '-ac', '2', normPath]
+        : ['-y', '-i', m.path, '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000', '-vf', vf, '-shortest', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-ar', '48000', '-ac', '2', normPath];
+      await execFileAsync('ffmpeg', normArgs);
+      clipsForConcat.push(normPath);
+    }
+  }
+
   const concatTxt = path.join(outputDir, `part_${partNumber}_clips.txt`);
   fs.writeFileSync(
     concatTxt,
-    validClips.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'),
+    clipsForConcat.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'),
     'utf-8'
   );
 
   const rawVideoPath = path.join(outputDir, `part_${partNumber}_video_raw.mp4`);
   await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatTxt, '-c', 'copy', rawVideoPath]);
-  logger(`Part ${partNumber}: concatenated ${validClips.length} clips (low-RAM copy).`);
+  logger(`Part ${partNumber}: concatenated ${clipsForConcat.length} clips (low-RAM copy).`);
 
   let mergedAudioPath = null;
   const validAudios = narrationAudioPaths.filter((p) => p && fs.existsSync(p));

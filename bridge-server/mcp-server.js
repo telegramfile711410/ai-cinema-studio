@@ -16,6 +16,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { chromium } from 'playwright';
 import { assemblePart, probeAudioDuration } from './movieAssembler.js';
 import { uploadYouTubeDraft } from './youtubeUploader.js';
+import { classifySceneBatch, classifySceneEngine, generateWanClip } from './wanAutomator.js';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -486,10 +487,10 @@ server.tool(
   }
 );
 
-// 5. generate_flow_clip (Video Mode with x1 credit saver)
+// 5. generate_flow_clip (Hybrid Video Mode: Google Flow x1 OR Wan 2.1 Colab Free)
 server.tool(
   'generate_flow_clip',
-  'Automate Google Flow AI Video generation via Chrome CDP (auto-detects 9333/9222, enforces x1 credit-saver) with locked ref_images and last-frame continuity.',
+  'Generate a video clip via Hybrid Router: Google Flow AI (720p/1080p) OR Wan 2.1 Colab Free (0 credits, no action filter), using locked 0-credit ref_images and last-frame continuity.',
   {
     project_id: z.string().min(1),
     part: z.number().int().min(1).default(1),
@@ -497,9 +498,56 @@ server.tool(
     prompt: z.string().min(1),
     aspect_ratio: z.enum(['16:9', '9:16']).default('16:9'),
     ref_images: z.array(z.string()).default([]),
-    use_prev_last_frame: z.boolean().default(true)
+    use_prev_last_frame: z.boolean().default(true),
+    engine: z.enum(['auto', 'flow', 'wan']).default('auto'),
+    engine_mode: z.enum(['auto_hybrid', 'wan_only', 'flow_only']).default('auto_hybrid'),
+    wan_colab_url: z.string().optional(),
+    duration_sec: z.number().min(3).max(15).default(5)
   },
-  async ({ project_id, part, scene_id, prompt, aspect_ratio, ref_images, use_prev_last_frame }) => {
+  async ({
+    project_id,
+    part,
+    scene_id,
+    prompt,
+    aspect_ratio,
+    ref_images,
+    use_prev_last_frame,
+    engine,
+    engine_mode,
+    wan_colab_url,
+    duration_sec
+  }) => {
+    const decision = classifySceneEngine({
+      prompt,
+      engineOverride: engine,
+      mode: engine_mode
+    });
+
+    if (decision.engine === 'wan') {
+      const clipsDir = path.join(PROJECTS_ROOT, project_id, `part_${part}`, 'clips');
+      fs.mkdirSync(clipsDir, { recursive: true });
+      const outVideoPath = path.join(clipsDir, `scene_${scene_id}.mp4`);
+      let primaryRef = ref_images.find((p) => p && fs.existsSync(p)) || null;
+      if (!primaryRef && use_prev_last_frame) {
+        const existingLastFrames = fs
+          .readdirSync(clipsDir)
+          .filter((f) => f.endsWith('_last.png') && !f.startsWith(`scene_${scene_id}_`))
+          .sort();
+        if (existingLastFrames.length > 0) {
+          primaryRef = path.join(clipsDir, existingLastFrames[existingLastFrames.length - 1]);
+        }
+      }
+      const wanResult = await generateWanClip({
+        wanColabUrl: wan_colab_url,
+        prompt,
+        refImagePath: primaryRef,
+        aspectRatio: aspect_ratio,
+        durationSec: duration_sec,
+        outPath: outVideoPath
+      });
+      return jsonText({ ...wanResult, routing_reason: decision.reason });
+    }
+
     activeFlowJobs += 1;
     let browser;
     try {
@@ -730,6 +778,38 @@ server.tool(
         ]
       });
     }
+  }
+);
+
+// 9. classify_video_engines (Smart Hybrid Router: Flow vs Wan 2.1 Colab)
+server.tool(
+  'classify_video_engines',
+  'Automatically classify scenes into Google Flow (hero/character shots) vs Wan 2.1 Colab Free (heavy action/combat, 0 credits) and compute exact credit estimates.',
+  {
+    scenes: z.array(
+      z.object({
+        sceneId: z.string().optional(),
+        prompt: z.string().optional(),
+        i2vPrompt: z.string().optional(),
+        engineOverride: z.enum(['auto', 'flow', 'wan']).optional()
+      })
+    ),
+    mode: z.enum(['auto_hybrid', 'wan_only', 'flow_only']).default('auto_hybrid'),
+    credits_per_flow_clip: z.number().int().min(1).default(8)
+  },
+  async ({ scenes, mode, credits_per_flow_clip }) => {
+    const plan = classifySceneBatch(scenes, mode);
+    const flowCount = plan.filter((p) => p.engine === 'flow').length;
+    const wanCount = plan.filter((p) => p.engine === 'wan').length;
+    return jsonText({
+      mode,
+      total_scenes: plan.length,
+      flow_scenes: flowCount,
+      wan_scenes: wanCount,
+      estimated_flow_credits: flowCount * credits_per_flow_clip,
+      credits_saved_by_wan: wanCount * credits_per_flow_clip,
+      plan
+    });
   }
 );
 

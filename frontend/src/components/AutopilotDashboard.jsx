@@ -33,6 +33,9 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
   const [autoBgm, setAutoBgm] = useState('epic_drums');
   const [karaokeCaptions, setKaraokeCaptions] = useState(true);
   const [removeWatermark, setRemoveWatermark] = useState(true);
+  const [videoEngineMode, setVideoEngineMode] = useState('auto_hybrid');
+  const [wanColabUrl, setWanColabUrl] = useState(() => localStorage.getItem('wan_colab_url') || '');
+  const [enginePreview, setEnginePreview] = useState(null);
   const [previewVideoUrl, setPreviewVideoUrl] = useState('');
   const [mcpServer, setMcpServer] = useState('flow');
   const [mcpToolName, setMcpToolName] = useState('flow_generate');
@@ -83,6 +86,8 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
         aspectRatio: project.aspectRatio,
         format: project.aspectRatio === '9:16' ? 'shorts' : 'movie',
         videoLanguage: project.videoLanguage || 'bn',
+        videoEngineMode,
+        wanColabUrl,
         burnSubtitles: Boolean(project.burnSubtitles),
         karaokeCaptions,
         autoBgm,
@@ -291,12 +296,50 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
                   />
                   Remove Veo Watermark
                 </label>
+                <select
+                  value={videoEngineMode}
+                  onChange={(e) => setVideoEngineMode(e.target.value)}
+                  className="rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-white"
+                >
+                  <option value="auto_hybrid">Engine: Auto Hybrid (Flow + Wan 2.1)</option>
+                  <option value="wan_only">Engine: 100% Wan 2.1 Free (0 Video Cr)</option>
+                  <option value="flow_only">Engine: 100% Google Flow</option>
+                </select>
+                {videoEngineMode !== 'flow_only' && (
+                  <input
+                    type="url"
+                    value={wanColabUrl}
+                    onChange={(e) => {
+                      setWanColabUrl(e.target.value);
+                      localStorage.setItem('wan_colab_url', e.target.value);
+                    }}
+                    placeholder="Wan 2.1 Colab URL (https://...trycloudflare.com)"
+                    className="w-64 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-white placeholder:text-zinc-500"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await bridgePost('/api/wan/classify', {
+                        scenes: project.scenes || [],
+                        mode: videoEngineMode
+                      });
+                      setEnginePreview(res);
+                    } catch (err) {
+                      setError(err.message);
+                    }
+                  }}
+                  className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300"
+                >
+                  Check Flow vs Wan Split
+                </button>
                 <button
                   onClick={handleQueueBridgeProduction}
                   disabled={busyAction === 'production'}
                   className="flex items-center gap-2 rounded-lg bg-cinema-cyan px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-300 disabled:opacity-50"
                 >
-                  Execute Flow AI + FFmpeg on Bridge
+                  Execute Hybrid Video + FFmpeg on Bridge
                 </button>
                 <button
                   type="button"
@@ -310,6 +353,20 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
           </div>
           {!stage3Locked && (
             <p className="text-[11px] text-amber-400">Lock Stage 3 Bible first to enable Full Movie Autopilot.</p>
+          )}
+          {enginePreview && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-zinc-200 space-y-1">
+              <div className="font-semibold text-amber-300">
+                Hybrid Split: {enginePreview.flowScenes} Flow (~{enginePreview.estimatedFlowCredits} cr) | {enginePreview.wanScenes} Wan 2.1 Free (Saved {enginePreview.creditsSavedByWan} cr!)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-1 text-[11px] text-zinc-300">
+                {(enginePreview.plan || []).map((p) => (
+                  <div key={p.sceneId}>
+                    Scene {p.sceneId}: <span className={p.engine === 'wan' ? 'text-emerald-400 font-semibold' : 'text-cyan-300 font-semibold'}>{p.engine.toUpperCase()}</span> — {p.reason}
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 

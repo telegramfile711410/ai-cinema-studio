@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check flowAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js && node --check mcpBridge.js && node --check mcp-server.js"
+    "check": "node --check server.js && node --check flowAutomator.js && node --check wanAutomator.js && node --check movieAssembler.js && node --check youtubeUploader.js && node --check mcpBridge.js && node --check mcp-server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

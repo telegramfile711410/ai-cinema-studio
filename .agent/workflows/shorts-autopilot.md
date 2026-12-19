@@ -14,8 +14,8 @@ Run a fast **30s–90s Vertical (9:16)** Short using **ONLY `cinema-studio-mcp`*
    - Call `plan_cinema_project` (`aspect_ratio: "9:16"`, `video_language`, `voice_gender`) defining BOTH `characters` AND `worlds` (background) in `stage3_bible`.
    - Call `generate_tts_audio` (`speed: 1.15`) to measure real seconds & compute clip count.
    - **MANDATORY 0-CREDIT REFERENCES:** ALWAYS generate BOTH **Character Reference PNG** AND **Background/World Reference PNG** first at **`0` credits** (`generate_flow_storyboard` or `flow_generate(type: "image", model: "Nano Banana 3")`) before spending any video credits!
-3. **Credit & Model Permission Gate (MANDATORY):**
-   - Show exact clip count, **`x1` mode**, and recommended model (`Omni 1.2 Flash` or `Veo 3.1 - Lite`), and ask the user's permission before calling `generate_flow_clip`.
+3. **Credit, Hybrid Engine & Model Permission Gate (MANDATORY):**
+   - Call `classify_video_engines` (`auto_hybrid` | `wan_only` | `flow_only`) → show which scenes go to **Google Flow** vs **Wan 2.1 Colab (`0` credits, action/combat safe)**, exact clip count, **`x1` mode**, and recommended model (`Omni 1.2 Flash` or `Veo 3.1 - Lite`), and ask the user's permission before calling `generate_flow_clip`.
 4. **9:16 Video & Last-Frame Continuity:**
    - Call `generate_flow_clip` (`aspect_ratio: "9:16"`, `use_prev_last_frame: true`).
 5. **1080×1920 Assembly & Draft Gate:**

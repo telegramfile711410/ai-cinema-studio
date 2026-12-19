@@ -45,6 +45,8 @@ export default function ShortsStudio({ initialSeed, onSaveToFullStudio }) {
   const [cameraStyle, setCameraStyle] = useState('FPV Drone Dive');
   const [colorGrade, setColorGrade] = useState('golden_myth');
   const [ttsSpeed, setTtsSpeed] = useState(1.15);
+  const [videoEngineMode, setVideoEngineMode] = useState('auto_hybrid');
+  const [wanColabUrl, setWanColabUrl] = useState(() => localStorage.getItem('wan_colab_url') || '');
 
   const [scriptData, setScriptData] = useState(null);
   const [charRefDataUrls, setCharRefDataUrls] = useState({});
@@ -282,6 +284,8 @@ Return strict JSON:
         aspectRatio: '9:16',
         format: 'shorts',
         videoLanguage,
+        videoEngineMode,
+        wanColabUrl,
         burnSubtitles: true,
         colorGrade,
         srtContent: srtText,
@@ -626,7 +630,28 @@ ffmpeg -y -f concat -safe 0 -i concat_shorts.txt -i narration.mp3 -vf "scale=108
             <p className="text-xs text-zinc-400">
               Renders 1080×1920 vertical MP4 with bold centered Shorts captions (<code>Nirmala UI</code> Indic Unicode) + {colorGrade} grade.
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 items-center">
+              <select
+                value={videoEngineMode}
+                onChange={(e) => setVideoEngineMode(e.target.value)}
+                className="rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-white"
+              >
+                <option value="auto_hybrid">Engine: Auto Hybrid (Flow + Wan 2.1)</option>
+                <option value="wan_only">Engine: 100% Wan 2.1 Free (0 Video Cr)</option>
+                <option value="flow_only">Engine: 100% Google Flow</option>
+              </select>
+              {videoEngineMode !== 'flow_only' && (
+                <input
+                  type="url"
+                  value={wanColabUrl}
+                  onChange={(e) => {
+                    setWanColabUrl(e.target.value);
+                    localStorage.setItem('wan_colab_url', e.target.value);
+                  }}
+                  placeholder="Wan 2.1 Colab URL (https://...trycloudflare.com)"
+                  className="w-60 rounded-lg border border-cinema-border bg-cinema-bg px-2.5 py-2 text-xs text-white placeholder:text-zinc-500"
+                />
+              )}
               <button
                 onClick={handleRunShortsAutopilot}
                 className="flex items-center gap-2 rounded-lg bg-cinema-accent px-4 py-2 text-xs font-semibold text-black hover:bg-amber-400"
