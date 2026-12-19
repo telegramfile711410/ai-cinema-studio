@@ -1,22 +1,148 @@
-# Wan 2.1 Google Colab Bridge Cell (For AI Cinema Studio Hybrid Mode)
+# Wan 2.1 + LTX-Video Hybrid Google Colab Bridge (Free T4 GPU Safe)
 
-Add this **1 cell** at the bottom of your `Wan2_1_Colab.ipynb` notebook and run it.
-It starts a lightweight FastAPI server on port `7860` and prints a live `https://xxxx.trycloudflare.com` URL.
-Paste that URL into **AI Cinema Studio → Autopilot / Shorts Studio → Wan 2.1 Colab URL** (or set `WAN_COLAB_URL` in `bridge-server/.env`).
+Run the 2 cells below in **Google Colab (T4 GPU — 15GB VRAM / 12.7GB RAM)** or upload [`Wan2_1_Hybrid_Bridge_Ready.ipynb`](./Wan2_1_Hybrid_Bridge_Ready.ipynb) directly to Colab.
+It exposes:
+- `GET /health` — returns GPU name, VRAM, and readiness status
+- `POST /generate` — accepts `{ prompt, image_b64, aspect_ratio, duration_sec }` matching `bridge-server/wanAutomator.js` 100%, and returns binary `video/mp4`:
+  - **I2V Mode (`image_b64` provided from Google Flow 0-credit image):** `Lightricks/LTX-Video` (`LTXImageToVideoPipeline`) with `enable_model_cpu_offload()` + `vae.enable_tiling()`
+  - **T2V Mode (`image_b64` omitted):** 2-Phase low-VRAM `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (Phase A: 4-bit `UMT5EncoderModel` encode then unload → Phase B: FP16 Transformer + FP32 tiled `AutoencoderKLWan`)
+
+---
+
+## Cell 1: Install Dependencies & Cloudflared
 
 ```python
-# === AI CINEMA STUDIO: WAN 2.1 COLAB API BRIDGE ===
-!pip install -q fastapi uvicorn pillow pydantic
+!pip install -q "diffusers>=0.32.2" "transformers>=4.49.0" "accelerate>=1.3.0" ftfy imageio imageio-ffmpeg "bitsandbytes>=0.46.1" fastapi uvicorn python-multipart sentencepiece pillow pydantic
 !wget -q -O /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x /usr/local/bin/cloudflared
+```
 
-import base64, io, subprocess, threading, time, re, tempfile, os
-from fastapi import FastAPI
+---
+
+## Cell 2: Mount Drive, Start Hybrid T4 API Server & Print Tunnel URL
+
+```python
+import os, io, re, gc, time, base64, shutil, tempfile, subprocess, threading
+import torch
+from PIL import Image
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
-from PIL import Image
 import uvicorn
 
-app = FastAPI()
+# 1. Mount Google Drive (optional backup)
+DRIVE_BACKUP_DIR = "/content/drive/MyDrive/Wan2_Videos/bridge_clips"
+try:
+    from google.colab import drive
+    if not os.path.exists("/content/drive/MyDrive"):
+        drive.mount("/content/drive")
+    os.makedirs(DRIVE_BACKUP_DIR, exist_ok=True)
+except Exception as e:
+    print("Drive mount skipped:", e)
+
+from diffusers import (
+    LTXImageToVideoPipeline,
+    WanPipeline,
+    AutoencoderKLWan,
+)
+from diffusers.utils import export_to_video
+from transformers import AutoTokenizer, UMT5EncoderModel, BitsAndBytesConfig
+
+app = FastAPI(title="AI Cinema Studio Hybrid T4 Bridge")
+_gpu_lock = threading.Lock()
+_ACTIVE_ENGINE = None
+_ACTIVE_PIPE = None
+
+NEG_PROMPT = (
+    "blurry, distorted, low quality, deformed anatomy, extra limbs, watermark, "
+    "text, subtitles, static frame, overexposed, artifacts"
+)
+
+def unload_active_pipeline():
+    global _ACTIVE_ENGINE, _ACTIVE_PIPE
+    if _ACTIVE_PIPE is not None:
+        del _ACTIVE_PIPE
+        _ACTIVE_PIPE = None
+    _ACTIVE_ENGINE = None
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.ipc_collect()
+
+def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec: int, out_mp4: str):
+    global _ACTIVE_ENGINE, _ACTIVE_PIPE
+    if _ACTIVE_ENGINE != "ltx_i2v" or _ACTIVE_PIPE is None:
+        unload_active_pipeline()
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        pipe = LTXImageToVideoPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=dtype)
+        pipe.enable_model_cpu_offload()
+        pipe.vae.enable_tiling()
+        _ACTIVE_PIPE = pipe
+        _ACTIVE_ENGINE = "ltx_i2v"
+
+    w, h = (384, 704) if aspect_ratio == "9:16" else (704, 384)
+    img = Image.open(ref_img_path).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
+    raw_frames = max(32, min(88, int(duration_sec * 16)))
+    num_frames = ((raw_frames + 7) // 8) * 8 + 1
+
+    video_frames = _ACTIVE_PIPE(
+        image=img,
+        prompt=prompt,
+        negative_prompt=NEG_PROMPT,
+        width=w,
+        height=h,
+        num_frames=num_frames,
+        num_inference_steps=30,
+        guidance_scale=3.5,
+    ).frames[0]
+    export_to_video(video_frames, out_mp4, fps=16)
+
+def run_wan_t2v_2phase(prompt: str, aspect_ratio: str, duration_sec: int, out_mp4: str):
+    unload_active_pipeline()
+    model_id = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+
+    # Phase A: 4-bit UMT5 prompt encode -> offload & free VRAM
+    bnb_cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16)
+    tokenizer = AutoTokenizer.from_pretrained(model_id, subfolder="tokenizer")
+    text_encoder = UMT5EncoderModel.from_pretrained(
+        model_id, subfolder="text_encoder", quantization_config=bnb_cfg, device_map="auto"
+    )
+    enc_pipe = WanPipeline.from_pretrained(
+        model_id, tokenizer=tokenizer, text_encoder=text_encoder, transformer=None, vae=None, torch_dtype=torch.float16
+    )
+    with torch.no_grad():
+        prompt_embeds, neg_embeds = enc_pipe.encode_prompt(
+            prompt=prompt, negative_prompt=NEG_PROMPT, do_classifier_free_guidance=True, device="cuda"
+        )
+        prompt_embeds = prompt_embeds.cpu()
+        neg_embeds = neg_embeds.cpu()
+    del enc_pipe, text_encoder, tokenizer
+    unload_active_pipeline()
+
+    # Phase B: FP16 Transformer + FP32 tiled AutoencoderKLWan
+    w, h = (480, 832) if aspect_ratio == "9:16" else (832, 480)
+    raw_frames = max(32, min(80, int(duration_sec * 16)))
+    num_frames = (raw_frames // 4) * 4 + 1
+
+    vae = AutoencoderKLWan.from_pretrained(model_id, subfolder="vae", torch_dtype=torch.float32)
+    vae.enable_tiling()
+    pipe = WanPipeline.from_pretrained(
+        model_id, text_encoder=None, vae=vae, torch_dtype=torch.float16
+    )
+    pipe.enable_model_cpu_offload()
+
+    video_frames = pipe(
+        prompt_embeds=prompt_embeds.to("cuda", dtype=torch.float16),
+        negative_prompt_embeds=neg_embeds.to("cuda", dtype=torch.float16),
+        height=h,
+        width=w,
+        num_frames=num_frames,
+        guidance_scale=5.0,
+        num_inference_steps=30,
+    ).frames[0]
+    export_to_video(video_frames, out_mp4, fps=16)
+
+    del pipe, vae, prompt_embeds, neg_embeds
+    unload_active_pipeline()
 
 class GenReq(BaseModel):
     prompt: str
@@ -24,27 +150,48 @@ class GenReq(BaseModel):
     aspect_ratio: str = "16:9"
     duration_sec: int = 5
 
+@app.get("/health")
+def health():
+    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+    vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 2) if torch.cuda.is_available() else 0
+    return {"status": "ready", "gpu": gpu_name, "vram_gb": vram_gb, "active_engine": _ACTIVE_ENGINE}
+
 @app.post("/generate")
 def generate_video(req: GenReq):
-    # Decode Flow 0-credit reference image if provided
     ref_img_path = None
-    if req.image_b64:
-        img = Image.open(io.BytesIO(base64.b64decode(req.image_b64))).convert("RGB")
-        ref_img_path = tempfile.mktemp(suffix=".png")
-        img.save(ref_img_path)
-
     out_mp4 = tempfile.mktemp(suffix=".mp4")
-    # TODO: Wire your loaded Wan 2.1 pipeline / generate.py function here:
-    # Example (replace `run_wan_pipeline` with your notebook's loaded model call):
-    # run_wan_pipeline(prompt=req.prompt, image_path=ref_img_path, aspect_ratio=req.aspect_ratio, out_path=out_mp4)
-    raise NotImplementedError("Connect your notebook's Wan 2.1 generate function to out_mp4")
+    try:
+        if req.image_b64:
+            img = Image.open(io.BytesIO(base64.b64decode(req.image_b64))).convert("RGB")
+            ref_img_path = tempfile.mktemp(suffix=".png")
+            img.save(ref_img_path)
 
-    with open(out_mp4, "rb") as f:
-        data = f.read()
-    return Response(content=data, media_type="video/mp4")
+        with _gpu_lock:
+            if ref_img_path:
+                run_ltx_i2v(req.prompt, ref_img_path, req.aspect_ratio, req.duration_sec, out_mp4)
+            else:
+                run_wan_t2v_2phase(req.prompt, req.aspect_ratio, req.duration_sec, out_mp4)
+
+        if os.path.exists("/content/drive/MyDrive"):
+            os.makedirs(DRIVE_BACKUP_DIR, exist_ok=True)
+            shutil.copy2(out_mp4, os.path.join(DRIVE_BACKUP_DIR, f"clip_{int(time.time())}.mp4"))
+
+        with open(out_mp4, "rb") as f:
+            data = f.read()
+        return Response(content=data, media_type="video/mp4")
+    except Exception as e:
+        unload_active_pipeline()
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        for p in (ref_img_path, out_mp4):
+            if p and os.path.exists(p):
+                os.remove(p)
 
 threading.Thread(target=lambda: uvicorn.run(app, host="0.0.0.0", port=7860, log_level="warning"), daemon=True).start()
-proc = subprocess.Popen(["/usr/local/bin/cloudflared", "tunnel", "--url", "http://localhost:7860"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+proc = subprocess.Popen(
+    ["/usr/local/bin/cloudflared", "tunnel", "--url", "http://localhost:7860"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+)
 for line in proc.stdout:
     m = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line)
     if m:
