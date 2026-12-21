@@ -10,6 +10,7 @@ Run a fast **30s–90s Vertical (9:16)** Short using **ONLY `cinema-studio-mcp`*
 1. **Research (`0` Credits):** If no topic given, call `find_youtube_outliers` and ask user to pick a topic.
 2. **Fresh Plan, Character + Background Lock & Audio-First (`0` Credits):**
    - **STRICT STORY DEVELOPMENT & CAUSE-AND-EFFECT RULE:** Even in fast 30s–90s pacing, `plan_cinema_project` MUST maintain strict cause-and-effect story logic (Hook → Objective/Conflict → Rising Escalation/Twist → Climax → Resolution/Memorable Ending) with zero random twists, zero unnecessary characters, and zero repetitive scenes.
+   - **STRICT HIGGSFIELD CAMERA & LENS RULE:** Every `generate_flow_clip` prompt MUST specify an explicit Higgsfield virtual camera rig (`Crash Zoom`, `Snorricam`, `FPV Drone Dive`, `360 Bullet-Time Orbit`, `Crane Rise`, `Slow Push-In`, `Handheld Tension`) + cinema lens (`24mm IMAX`, `35mm Anamorphic`, `85mm Portrait`).
    - **FRESH PROMPT RULE:** Whenever creating a new video on an existing topic, ALWAYS write 100% fresh scene prompts, new Higgsfield camera angles, and new action choreography — NEVER reuse old prompts!
    - Call `plan_cinema_project` (`aspect_ratio: "9:16"`, `video_language`, `voice_gender`) defining BOTH `characters` AND `worlds` (background) in `stage3_bible`.
    - Call `generate_tts_audio` (`speed: 1.15`) to measure real seconds & compute clip count.

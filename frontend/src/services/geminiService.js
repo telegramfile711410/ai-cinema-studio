@@ -469,7 +469,7 @@ ${slice
 STRICT RULES:
 1. ${getLanguageInstruction(uiLang)}
 2. STRICT SEPARATION RULE: NEVER put spoken narrator voice-over or dialogue text inside "imagePrompt" or "i2vPrompt".
-3. MANDATORY 9-POINT I2V RULE: Every "i2vPrompt" MUST clearly specify: (1) Starting frame, (2) Subject starting position, (3) Facing direction, (4) Single primary action ONLY (never mix unrelated actions), (5) Movement direction, (6) Higgsfield camera movement & lens, (7) Environmental movement, (8) Ending frame, (9) Continuity link.
+3. MANDATORY 9-POINT I2V RULE: Every "i2vPrompt" MUST clearly specify: (1) Starting frame, (2) Subject starting position, (3) Facing direction, (4) Single primary action ONLY (never mix unrelated actions), (5) Movement direction, (6) Higgsfield virtual camera rig (Crash Zoom, Snorricam Body-Mount, Dolly Zoom, FPV Drone Dive, 360 Bullet-Time Orbit, Crane Rise, Slow Push-In, Handheld Tension, or Anamorphic Rack Focus) & cinema lens (24mm IMAX, 35mm Anamorphic, 85mm Portrait, or 100mm Macro), (7) Environmental movement, (8) Ending frame, (9) Continuity link.
 4. Inject locked character facialStructure and exactOutfit into every prompt where that character appears.
 
 Return strict JSON:

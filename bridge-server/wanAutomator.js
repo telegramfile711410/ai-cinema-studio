@@ -99,7 +99,7 @@ export async function generateWanClip({
   logger(`[Wan 2.1] Submitting async job to ${baseUrl}/submit (${aspectRatio}, ${durationSec}s)...`);
 
   const startTime = Date.now();
-  const maxWaitMs = 15 * 60 * 1000; // 15 min max for first-time weight download + T4 render
+  const maxWaitMs = 25 * 60 * 1000; // 25 min max for first-time HuggingFace weight download + T4 render
   try {
     const submitResp = await fetch(`${baseUrl}/submit`, {
       method: 'POST',

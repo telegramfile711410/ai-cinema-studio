@@ -328,6 +328,7 @@ STRICT RULES:
 3. stage3_bible MUST define BOTH "characters" (exact English facialStructure, exactOutfit, referenceImagePrompt) AND "worlds" (exact English background/environment architecture, lighting, referenceImagePrompt) for 0-credit reference generation.
 4. FRESH TAKE RULE: Always generate unique, fresh scene choreography, camera angles, and descriptions (never reuse old static prompts).
 5. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
+6. STRICT HIGGSFIELD CAMERA RIG & LENS RULE: Every i2vPrompt MUST explicitly name a Higgsfield virtual camera rig (Crash Zoom, Snorricam Body-Mount, Dolly Zoom, FPV Drone Dive, 360 Bullet-Time Orbit, Crane Rise, Slow Push-In, Handheld Tension, Anamorphic Rack Focus, or Static Locked-Off) AND a cinema lens (24mm IMAX, 35mm Anamorphic, 50mm Anamorphic, 85mm Portrait, or 100mm Macro).
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {
@@ -462,7 +463,7 @@ server.tool(
 
       const promptBox = page.locator(selectors.promptTextarea).first();
       await promptBox.waitFor({ timeout: 12000 });
-      await promptBox.fill(prompt);
+      await promptBox.fill(effectivePrompt);
 
       const genBtn = page.locator(selectors.generateButton).first();
       await genBtn.waitFor({ timeout: 8000 });
@@ -502,7 +503,9 @@ server.tool(
     engine: z.enum(['auto', 'flow', 'wan']).default('auto'),
     engine_mode: z.enum(['auto_hybrid', 'wan_only', 'flow_only']).default('auto_hybrid'),
     wan_colab_url: z.string().optional(),
-    duration_sec: z.number().min(3).max(15).default(5)
+    duration_sec: z.number().min(3).max(15).default(5),
+    camera_rig: z.string().default('Auto Higgsfield'),
+    lens_format: z.string().default('35mm Anamorphic')
   },
   async ({
     project_id,
@@ -515,10 +518,16 @@ server.tool(
     engine,
     engine_mode,
     wan_colab_url,
-    duration_sec
+    duration_sec,
+    camera_rig,
+    lens_format
   }) => {
+    const hasCamera = /\b(crash zoom|snorricam|dolly zoom|fpv|bullet-time|orbit|crane|push-in|pull-back|handheld|rack focus|steadicam|static locked-off)\b/i.test(prompt);
+    const rigLabel = camera_rig && camera_rig !== 'Auto Higgsfield' ? camera_rig : 'Slow Push-In cinematic camera';
+    const effectivePrompt = hasCamera ? prompt : `${prompt} [Higgsfield Rig: ${rigLabel}, ${lens_format} cinema lens, natural motion blur]`;
+
     const decision = classifySceneEngine({
-      prompt,
+      prompt: effectivePrompt,
       engineOverride: engine,
       mode: engine_mode
     });
@@ -539,7 +548,7 @@ server.tool(
       }
       const wanResult = await generateWanClip({
         wanColabUrl: wan_colab_url,
-        prompt,
+        prompt: effectivePrompt,
         refImagePath: primaryRef,
         aspectRatio: aspect_ratio,
         durationSec: duration_sec,
@@ -608,7 +617,7 @@ server.tool(
 
       const promptBox = page.locator(selectors.promptTextarea).first();
       await promptBox.waitFor({ timeout: 12000 });
-      await promptBox.fill(prompt);
+      await promptBox.fill(effectivePrompt);
 
       const genBtn = page.locator(selectors.generateButton).first();
       await genBtn.waitFor({ timeout: 8000 });
