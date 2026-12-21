@@ -45,7 +45,7 @@ from diffusers import (
     AutoencoderKLWan,
 )
 from diffusers.utils import export_to_video
-from transformers import AutoTokenizer, T5EncoderModel, UMT5EncoderModel, BitsAndBytesConfig
+from transformers import AutoTokenizer, T5Tokenizer, T5EncoderModel, UMT5EncoderModel, BitsAndBytesConfig
 
 app = FastAPI(title="AI Cinema Studio Hybrid T4 Bridge")
 _gpu_lock = threading.Lock()
@@ -75,7 +75,7 @@ def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec:
 
     # Phase A: 4-bit T5-XXL prompt encode -> offload & free RAM/VRAM (safe for 12.7GB Colab RAM)
     bnb_cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16)
-    tokenizer = AutoTokenizer.from_pretrained(model_id, subfolder="tokenizer")
+    tokenizer = T5Tokenizer.from_pretrained(model_id, subfolder="tokenizer")
     text_encoder = T5EncoderModel.from_pretrained(
         model_id, subfolder="text_encoder", quantization_config=bnb_cfg, device_map="auto"
     )
