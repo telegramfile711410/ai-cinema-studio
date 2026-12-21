@@ -45,7 +45,7 @@ from diffusers import (
     AutoencoderKLWan,
 )
 from diffusers.utils import export_to_video
-from transformers import AutoTokenizer, UMT5EncoderModel, BitsAndBytesConfig
+from transformers import AutoTokenizer, T5EncoderModel, UMT5EncoderModel, BitsAndBytesConfig
 
 app = FastAPI(title="AI Cinema Studio Hybrid T4 Bridge")
 _gpu_lock = threading.Lock()
@@ -69,25 +69,46 @@ def unload_active_pipeline():
         torch.cuda.ipc_collect()
 
 def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec: int, out_mp4: str):
-    global _ACTIVE_ENGINE, _ACTIVE_PIPE
-    if _ACTIVE_ENGINE != "ltx_i2v" or _ACTIVE_PIPE is None:
-        unload_active_pipeline()
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-        pipe = LTXImageToVideoPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=dtype)
-        pipe.enable_model_cpu_offload()
-        pipe.vae.enable_tiling()
-        _ACTIVE_PIPE = pipe
-        _ACTIVE_ENGINE = "ltx_i2v"
+    unload_active_pipeline()
+    model_id = "Lightricks/LTX-Video"
+    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+    # Phase A: 4-bit T5-XXL prompt encode -> offload & free RAM/VRAM (safe for 12.7GB Colab RAM)
+    bnb_cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16)
+    tokenizer = AutoTokenizer.from_pretrained(model_id, subfolder="tokenizer")
+    text_encoder = T5EncoderModel.from_pretrained(
+        model_id, subfolder="text_encoder", quantization_config=bnb_cfg, device_map="auto"
+    )
+    enc_pipe = LTXImageToVideoPipeline.from_pretrained(
+        model_id, tokenizer=tokenizer, text_encoder=text_encoder, transformer=None, vae=None, torch_dtype=torch.float16
+    )
+    with torch.no_grad():
+        prompt_embeds, prompt_mask, neg_embeds, neg_mask = enc_pipe.encode_prompt(
+            prompt=prompt, negative_prompt=NEG_PROMPT, do_classifier_free_guidance=True, device="cuda"
+        )
+        prompt_embeds = prompt_embeds.cpu()
+        prompt_mask = prompt_mask.cpu()
+        neg_embeds = neg_embeds.cpu()
+        neg_mask = neg_mask.cpu()
+    del enc_pipe, text_encoder, tokenizer
+    unload_active_pipeline()
+
+    # Phase B: LTX Transformer + tiled VAE (no T5 in RAM)
+    pipe = LTXImageToVideoPipeline.from_pretrained(model_id, text_encoder=None, torch_dtype=dtype)
+    pipe.enable_model_cpu_offload()
+    pipe.vae.enable_tiling()
 
     w, h = (384, 704) if aspect_ratio == "9:16" else (704, 384)
     img = Image.open(ref_img_path).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
     raw_frames = max(32, min(88, int(duration_sec * 16)))
     num_frames = ((raw_frames + 7) // 8) * 8 + 1
 
-    video_frames = _ACTIVE_PIPE(
+    video_frames = pipe(
         image=img,
-        prompt=prompt,
-        negative_prompt=NEG_PROMPT,
+        prompt_embeds=prompt_embeds.to("cuda", dtype=dtype),
+        prompt_attention_mask=prompt_mask.to("cuda"),
+        negative_prompt_embeds=neg_embeds.to("cuda", dtype=dtype),
+        negative_prompt_attention_mask=neg_mask.to("cuda"),
         width=w,
         height=h,
         num_frames=num_frames,
@@ -95,6 +116,9 @@ def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec:
         guidance_scale=3.5,
     ).frames[0]
     export_to_video(video_frames, out_mp4, fps=16)
+
+    del pipe, prompt_embeds, prompt_mask, neg_embeds, neg_mask
+    unload_active_pipeline()
 
 def run_wan_t2v_2phase(prompt: str, aspect_ratio: str, duration_sec: int, out_mp4: str):
     unload_active_pipeline()
