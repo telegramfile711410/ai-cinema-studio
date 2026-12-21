@@ -75,7 +75,7 @@ def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec:
 
     # Phase A: 4-bit T5-XXL prompt encode -> offload & free RAM/VRAM (safe for 12.7GB Colab RAM)
     bnb_cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16)
-    tokenizer = T5Tokenizer.from_pretrained(model_id, subfolder="tokenizer")
+    tokenizer = T5Tokenizer.from_pretrained("google/t5-v1_1-xxl", use_fast=False)
     text_encoder = T5EncoderModel.from_pretrained(
         model_id, subfolder="text_encoder", quantization_config=bnb_cfg, device_map="auto"
     )
@@ -93,14 +93,13 @@ def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec:
     del enc_pipe, text_encoder, tokenizer
     unload_active_pipeline()
 
-    # Phase B: LTX Transformer + tiled VAE (no T5 in RAM)
-    pipe = LTXImageToVideoPipeline.from_pretrained(model_id, text_encoder=None, torch_dtype=dtype)
-    pipe.enable_model_cpu_offload()
+    # Phase B: Direct T4 GPU LTX Transformer + tiled VAE (no CPU swap)
+    pipe = LTXImageToVideoPipeline.from_pretrained(model_id, text_encoder=None, torch_dtype=dtype).to("cuda")
     pipe.vae.enable_tiling()
 
-    w, h = (384, 704) if aspect_ratio == "9:16" else (704, 384)
+    w, h = (384, 640) if aspect_ratio == "9:16" else (640, 384)
     img = Image.open(ref_img_path).convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
-    raw_frames = max(32, min(88, int(duration_sec * 16)))
+    raw_frames = max(32, min(48, int(duration_sec * 12)))
     num_frames = ((raw_frames + 7) // 8) * 8 + 1
 
     video_frames = pipe(
@@ -112,7 +111,7 @@ def run_ltx_i2v(prompt: str, ref_img_path: str, aspect_ratio: str, duration_sec:
         width=w,
         height=h,
         num_frames=num_frames,
-        num_inference_steps=30,
+        num_inference_steps=18,
         guidance_scale=3.5,
     ).frames[0]
     export_to_video(video_frames, out_mp4, fps=16)
@@ -142,17 +141,16 @@ def run_wan_t2v_2phase(prompt: str, aspect_ratio: str, duration_sec: int, out_mp
     del enc_pipe, text_encoder, tokenizer
     unload_active_pipeline()
 
-    # Phase B: FP16 Transformer + FP32 tiled AutoencoderKLWan
-    w, h = (480, 832) if aspect_ratio == "9:16" else (832, 480)
-    raw_frames = max(32, min(80, int(duration_sec * 16)))
+    # Phase B: Direct T4 GPU FP16 Transformer + FP32 tiled AutoencoderKLWan (5x faster, no CPU swap)
+    w, h = (384, 640) if aspect_ratio == "9:16" else (640, 384)
+    raw_frames = max(32, min(48, int(duration_sec * 12)))
     num_frames = (raw_frames // 4) * 4 + 1
 
     vae = AutoencoderKLWan.from_pretrained(model_id, subfolder="vae", torch_dtype=torch.float32)
     vae.enable_tiling()
     pipe = WanPipeline.from_pretrained(
         model_id, text_encoder=None, vae=vae, torch_dtype=torch.float16
-    )
-    pipe.enable_model_cpu_offload()
+    ).to("cuda")
 
     video_frames = pipe(
         prompt_embeds=prompt_embeds.to("cuda", dtype=torch.float16),
@@ -161,7 +159,7 @@ def run_wan_t2v_2phase(prompt: str, aspect_ratio: str, duration_sec: int, out_mp
         width=w,
         num_frames=num_frames,
         guidance_scale=5.0,
-        num_inference_steps=30,
+        num_inference_steps=18,
     ).frames[0]
     export_to_video(video_frames, out_mp4, fps=16)
 
