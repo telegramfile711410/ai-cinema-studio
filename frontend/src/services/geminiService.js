@@ -352,7 +352,11 @@ Summary: ${act.summary}
 Characters: ${(project.stage3?.characters || []).map((c) => `${c.id} (${c.name})`).join(', ')}
 ${getLanguageInstruction(uiLang)}
 
-Generate ${targetBeats} sequential narrative audio beats. Each beat will be spoken/voiced BEFORE video clips are generated, and its exact audio duration will determine how many 7.5-second video clips are needed.
+Generate ${targetBeats} sequential narrative audio beats. Each beat will be spoken/voiced BEFORE video clips are generated, and its exact audio duration will determine how many video clips are needed.
+
+STRICT NARRATION + CHARACTER DIALOGUE MIX RULE:
+- Do NOT write only flat narrator monologue! Blend dramatic "Narrator" beats with emotional in-scene Character Dialogue beats (e.g. speaker: "CHAR_01", "CHAR_02") so the film feels like real cinema.
+- Also include a "voiceStyle" note per beat so TTS voices can be differentiated per speaker.
 
 Return strict JSON:
 {
@@ -471,6 +475,7 @@ STRICT RULES:
 2. STRICT SEPARATION RULE: NEVER put spoken narrator voice-over or dialogue text inside "imagePrompt" or "i2vPrompt".
 3. MANDATORY 9-POINT I2V RULE: Every "i2vPrompt" MUST clearly specify: (1) Starting frame, (2) Subject starting position, (3) Facing direction, (4) Single primary action ONLY (never mix unrelated actions), (5) Movement direction, (6) Higgsfield virtual camera rig (Crash Zoom, Snorricam Body-Mount, Dolly Zoom, FPV Drone Dive, 360 Bullet-Time Orbit, Crane Rise, Slow Push-In, Handheld Tension, or Anamorphic Rack Focus) & cinema lens (24mm IMAX, 35mm Anamorphic, 85mm Portrait, or 100mm Macro), (7) Environmental movement, (8) Ending frame, (9) Continuity link.
 4. Inject locked character facialStructure and exactOutfit into every prompt where that character appears.
+5. DYNAMIC MULTI-SHOT & MULTI-ANGLE BLUEPRINT: Break each dramatic beat into varied shots & camera angles (Wide Establishing 24mm Crane -> Medium Tracking 35mm -> Over-The-Shoulder 50mm Rack Focus -> Hero Close-Up 85mm Push-In / 360 Orbit -> Pull-Back Exit). NEVER repeat the same camera angle or rig in two consecutive clips!
 
 Return strict JSON:
 {

@@ -329,6 +329,8 @@ STRICT RULES:
 4. FRESH TAKE RULE: Always generate unique, fresh scene choreography, camera angles, and descriptions (never reuse old static prompts).
 5. ALL imagePrompt and i2vPrompt MUST be crisp English, inject the locked facialStructure & exactOutfit verbatim, follow the 9-Point I2V Rule (1 single primary action), and NEVER include spoken narration.
 6. STRICT HIGGSFIELD CAMERA RIG & LENS RULE: Every i2vPrompt MUST explicitly name a Higgsfield virtual camera rig (Crash Zoom, Snorricam Body-Mount, Dolly Zoom, FPV Drone Dive, 360 Bullet-Time Orbit, Crane Rise, Slow Push-In, Handheld Tension, Anamorphic Rack Focus, or Static Locked-Off) AND a cinema lens (24mm IMAX, 35mm Anamorphic, 50mm Anamorphic, 85mm Portrait, or 100mm Macro).
+7. STRICT NARRATION + CHARACTER DIALOGUE MIX: stage4_audio_beats MUST blend dramatic Narrator beats (speaker: "Narrator", voice: "Charon") with in-scene Character Dialogue beats (speaker: character name, distinct voice e.g. "Orus", "Alnilam", "Aoede") for Hollywood cinema pacing (while keeping spoken transcript text strictly OUT of imagePrompt and i2vPrompt).
+8. STRICT MULTI-SHOT & MULTI-ANGLE CINEMATIC BLUEPRINT: Plan each dramatic scene freely with 3–5+ varied shots & camera angles (e.g. Wide Establishing 24mm Crane Rise -> Medium Entry 35mm Steadicam -> Over-The-Shoulder 50mm Rack Focus -> Hero Close-Up 85mm Push-In / 360 Orbit -> Pull-Back Exit). NEVER repeat the exact same camera angle or rig in two consecutive clips.
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {
