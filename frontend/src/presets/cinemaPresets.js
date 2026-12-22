@@ -34,6 +34,32 @@ export const VIDEO_PLATFORMS = [
   { id: 'seedance', label: 'Seedance' }
 ];
 
+export const MYTHOLOGY_VISUAL_STYLES = [
+  {
+    id: '3D Stylized Epic',
+    label: '3D Stylized Epic (Legend of Hanuman / Arcane)',
+    promptTag: 'stylized 3D epic feature animation with subsurface scattering, Unreal Engine 5 quality'
+  },
+  {
+    id: 'Live-Action Epic',
+    label: 'Live-Action Epic (Baahubali / Kalki 2898 AD)',
+    promptTag: 'hyper-realistic live-action Indian epic cinema, 24fps film grain, real skin texture'
+  },
+  {
+    id: 'Ghibli 2D Anime',
+    label: 'Studio Ghibli 2D Hand-Painted Anime',
+    promptTag: 'hand-painted Studio Ghibli inspired 2D anime, lush watercolor backgrounds, warm cel shading'
+  },
+  {
+    id: 'Dark UE5 Fantasy',
+    label: 'Dark UE5 Photorealistic Fantasy',
+    promptTag: 'dark Unreal Engine 5 photorealistic fantasy, dramatic chiaroscuro rim lighting, atmospheric mist'
+  }
+];
+
+export const POLICY_SAFE_ACTION_RULE =
+  'NEVER use blocked violence words (blood, bleeding, gore, kill, stab, decapitation, mutilation). Depict intense combat safely using energy/tracer fire, armor-plate sparks, golden/plasma shockwaves, collapsing debris, and ember bursts.';
+
 export const GENRE_RULEBOOKS = {
   'Hindu Mythology': {
     id: 'Hindu Mythology',

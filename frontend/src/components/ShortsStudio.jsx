@@ -13,7 +13,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { resolveVideoLanguageInfo, loadSettings } from '../db/settingsStore';
-import { GENRE_RULEBOOKS, CAMERA_MOVEMENTS } from '../presets/cinemaPresets';
+import { GENRE_RULEBOOKS, CAMERA_MOVEMENTS, MYTHOLOGY_VISUAL_STYLES } from '../presets/cinemaPresets';
 import { callGeminiJson, validateScenePromptQC } from '../services/geminiService';
 import {
   generateBeatTtsAudio,
@@ -43,6 +43,7 @@ export default function ShortsStudio({ initialSeed, onSaveToFullStudio }) {
   const [customLanguage, setCustomLanguage] = useState('');
   const [durationSec, setDurationSec] = useState(45);
   const [cameraStyle, setCameraStyle] = useState('FPV Drone Dive');
+  const [visualStyle, setVisualStyle] = useState('3D Stylized Epic');
   const [colorGrade, setColorGrade] = useState('golden_myth');
   const [ttsSpeed, setTtsSpeed] = useState(1.15);
   const [videoEngineMode, setVideoEngineMode] = useState('flow_only');
@@ -97,9 +98,10 @@ Video Output Language: ${langInfo.geminiName}
 Genre Rulebook: ${rulebook.lightingPromptRule} ${rulebook.framingPromptRule}
 
 RULES:
-1. Write "title", "hook0to3s", "escalationBeats", "climaxTwist", "loopingCta", and "fullNarration" strictly in ${langInfo.geminiName}.
+1. Write "title", "hook0to3s" (intense 0:00–0:03 scroll-stopping hook), "escalationBeats", "climaxTwist", "loopingCta", and "fullNarration" strictly in ${langInfo.geminiName}.
 2. Keep "fullNarration" punchy and timed for ~${durationSec} seconds at ${ttsSpeed}x pace.
-3. Write 1-2 "characters" with exact English "facialStructure", "exactOutfit", and "referenceImagePrompt" for strict No Face Change lock.
+3. Write 1-2 "characters" with exact English "facialStructure", 2-line "fixedCostumeBlock" (costume + primary weapon silhouette), "exactOutfit", and a 16:9 5-View Turnaround (Front, Back, Left, Right, Close-Up) "referenceImagePrompt" in "${visualStyle}" style.
+4. Policy-safe action ONLY (no blood/gore/kill — use sparks, shockwaves, debris), Diegetic SFX-Only in video prompts, and natural eye-line.
 
 Return strict JSON:
 {
@@ -114,8 +116,9 @@ Return strict JSON:
       "id": "SHORT_CHAR_01",
       "name": "string",
       "facialStructure": "Exact English face, eyes, hair lock",
+      "fixedCostumeBlock": "2-line immutable English costume & weapon silhouette",
       "exactOutfit": "Exact English attire & props lock",
-      "referenceImagePrompt": "Vertical 9:16 English character sheet prompt"
+      "referenceImagePrompt": "16:9 5-View Turnaround (Front, Back, Left, Right, Close-Up) English character sheet prompt"
     }
   ]
 }`;
@@ -425,6 +428,20 @@ ffmpeg -y -f concat -safe 0 -i concat_shorts.txt -i narration.mp3 -vf "scale=108
                 {CAMERA_MOVEMENTS.map((c) => (
                   <option key={c} value={c}>
                     {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-zinc-400">Visual Style</label>
+              <select
+                value={visualStyle}
+                onChange={(e) => setVisualStyle(e.target.value)}
+                className="w-full rounded-lg border border-cinema-border bg-cinema-bg px-3 py-2 text-sm text-white"
+              >
+                {MYTHOLOGY_VISUAL_STYLES.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.label}
                   </option>
                 ))}
               </select>

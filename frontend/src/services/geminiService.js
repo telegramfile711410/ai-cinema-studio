@@ -299,7 +299,9 @@ Story Premise: ${project.stage2?.premise}
 Genre Rulebook: ${rulebook.lightingPromptRule} ${rulebook.framingPromptRule}
 ${getLanguageInstruction(uiLang)}
 
-IMPORTANT: All "referenceImagePrompt" and "facialStructure" and "exactOutfit" fields MUST be in detailed English so they can be injected verbatim into downstream image/video prompts for strict Facial & Identity Lock.
+IMPORTANT: All "referenceImagePrompt", "fixedCostumeBlock", "facialStructure", and "exactOutfit" fields MUST be in detailed English so they can be injected verbatim into downstream image/video prompts for strict Facial & Identity Lock.
+- Character Turnaround Rule: Every "referenceImagePrompt" MUST be a 16:9 5-View Turnaround Character Reference Sheet (Front, Back, Left Profile, Right Profile, Extreme Close-Up) on a neutral studio/slate backdrop with zero text.
+- Define a concise 2-line "fixedCostumeBlock" (costume, armor, primary weapon silhouette) per character.
 
 Return strict JSON:
 {
@@ -311,9 +313,10 @@ Return strict JSON:
       "facialStructure": "exact English description of face, eyes, eyebrows, nose, jawline, hair",
       "bodyProportions": "string",
       "exactOutfit": "exact English description of outfit, jewelry, props",
+      "fixedCostumeBlock": "2-line immutable English costume & primary weapon silhouette block",
       "personality": "string",
       "voiceStyle": "string",
-      "referenceImagePrompt": "Full English T2I character sheet prompt with neutral studio/cinematic lighting"
+      "referenceImagePrompt": "16:9 5-View Turnaround (Front, Back, Left, Right, Close-Up) English T2I character sheet prompt"
     }
   ],
   "creatures": [
@@ -474,8 +477,12 @@ STRICT RULES:
 1. ${getLanguageInstruction(uiLang)}
 2. STRICT SEPARATION RULE: NEVER put spoken narrator voice-over or dialogue text inside "imagePrompt" or "i2vPrompt".
 3. MANDATORY 9-POINT I2V RULE: Every "i2vPrompt" MUST clearly specify: (1) Starting frame, (2) Subject starting position, (3) Facing direction, (4) Single primary action ONLY (never mix unrelated actions), (5) Movement direction, (6) Higgsfield virtual camera rig (Crash Zoom, Snorricam Body-Mount, Dolly Zoom, FPV Drone Dive, 360 Bullet-Time Orbit, Crane Rise, Slow Push-In, Handheld Tension, or Anamorphic Rack Focus) & cinema lens (24mm IMAX, 35mm Anamorphic, 85mm Portrait, or 100mm Macro), (7) Environmental movement, (8) Ending frame, (9) Continuity link.
-4. Inject locked character facialStructure and exactOutfit into every prompt where that character appears.
+4. Inject locked character facialStructure and 2-line fixedCostumeBlock/exactOutfit into every prompt where that character appears.
 5. DYNAMIC MULTI-SHOT & MULTI-ANGLE BLUEPRINT: Break each dramatic beat into varied shots & camera angles (Wide Establishing 24mm Crane -> Medium Tracking 35mm -> Over-The-Shoulder 50mm Rack Focus -> Hero Close-Up 85mm Push-In / 360 Orbit -> Pull-Back Exit). NEVER repeat the same camera angle or rig in two consecutive clips!
+6. ANTICIPATION POSE & EXACT EXISTING WEAPONS: Start-Frame imagePrompts depict the 1-second-before-impact Anticipation Pose; I2V prompts MUST start with "Exact visual continuity from the provided starting image..." and refer to "the exact existing weapons already in their hands" (never swap weapon types mid-clip). For T2V without a start image, use Quick Anchor: [Name + Age + 1 Visual Identifier + Mood/State Change].
+7. POLICY-SAFE ACTION SUBSTITUTES & TRANSFORMATION PAIRS: NEVER use blocked words (blood, bleeding, gore, kill, stab, decapitation, punch); use armor-plate sparks, golden/plasma shockwaves, collapsing debris, and ember bursts. For transformations/revelations, provide Start/End Frame pairs (X.1a -> X.1b) via "endFrameImagePrompt".
+8. DIEGETIC SFX-ONLY & NATURAL EYE-LINE: Video prompts must specify Diegetic Foley & SFX ONLY ("NO background music, NO musical score") and natural eye-line ("zero characters look directly at the camera").
+9. HOOK PACING: Full Movies (16:9) use an intense 0:00–0:20 Hook-First opening + episodic cliffhanger ending; Shorts (9:16) use a crisp 0:00–0:03 scroll-stopping hook.
 
 Return strict JSON:
 {
@@ -611,6 +618,14 @@ export function validateScenePromptQC(scene, project) {
 
   if (!scene.plannedExitState || scene.plannedExitState.trim().length < 8) {
     warnings.push('Missing detailed plannedExitState for Scene N+1 continuity.');
+  }
+
+  if (/\b(blood|bleeding|gore|kill|killing|stab|decapitation|mutilation)\b/i.test(`${i2v} ${img}`)) {
+    warnings.push('Policy-risk violence word detected (blood/gore/kill/stab); replace with sparks, shockwaves, or debris.');
+  }
+
+  if (/\b(background music|musical score|epic soundtrack)\b/i.test(i2v) && !/no background music/i.test(i2v)) {
+    warnings.push('Background music cue inside video prompt; keep video prompts Diegetic SFX-only.');
   }
 
   return warnings;
