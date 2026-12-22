@@ -33,7 +33,7 @@ export default function AutopilotDashboard({ project, onRunLongAutopilot, autopi
   const [autoBgm, setAutoBgm] = useState('epic_drums');
   const [karaokeCaptions, setKaraokeCaptions] = useState(true);
   const [removeWatermark, setRemoveWatermark] = useState(true);
-  const [videoEngineMode, setVideoEngineMode] = useState('auto_hybrid');
+  const [videoEngineMode, setVideoEngineMode] = useState('flow_only');
   const [wanColabUrl, setWanColabUrl] = useState(() => localStorage.getItem('wan_colab_url') || '');
   const [enginePreview, setEnginePreview] = useState(null);
   const [previewVideoUrl, setPreviewVideoUrl] = useState('');

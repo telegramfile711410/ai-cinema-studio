@@ -500,8 +500,8 @@ server.tool(
     aspect_ratio: z.enum(['16:9', '9:16']).default('16:9'),
     ref_images: z.array(z.string()).default([]),
     use_prev_last_frame: z.boolean().default(true),
-    engine: z.enum(['auto', 'flow', 'wan']).default('auto'),
-    engine_mode: z.enum(['auto_hybrid', 'wan_only', 'flow_only']).default('auto_hybrid'),
+    engine: z.enum(['auto', 'flow', 'wan']).default('flow'),
+    engine_mode: z.enum(['flow_only', 'auto_hybrid', 'wan_only']).default('flow_only'),
     wan_colab_url: z.string().optional(),
     duration_sec: z.number().min(3).max(15).default(5),
     camera_rig: z.string().default('Auto Higgsfield'),
@@ -803,7 +803,7 @@ server.tool(
         engineOverride: z.enum(['auto', 'flow', 'wan']).optional()
       })
     ),
-    mode: z.enum(['auto_hybrid', 'wan_only', 'flow_only']).default('auto_hybrid'),
+    mode: z.enum(['flow_only', 'auto_hybrid', 'wan_only']).default('flow_only'),
     credits_per_flow_clip: z.number().int().min(1).default(8)
   },
   async ({ scenes, mode, credits_per_flow_clip }) => {

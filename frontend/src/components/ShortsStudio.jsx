@@ -45,7 +45,7 @@ export default function ShortsStudio({ initialSeed, onSaveToFullStudio }) {
   const [cameraStyle, setCameraStyle] = useState('FPV Drone Dive');
   const [colorGrade, setColorGrade] = useState('golden_myth');
   const [ttsSpeed, setTtsSpeed] = useState(1.15);
-  const [videoEngineMode, setVideoEngineMode] = useState('auto_hybrid');
+  const [videoEngineMode, setVideoEngineMode] = useState('flow_only');
   const [wanColabUrl, setWanColabUrl] = useState(() => localStorage.getItem('wan_colab_url') || '');
 
   const [scriptData, setScriptData] = useState(null);
