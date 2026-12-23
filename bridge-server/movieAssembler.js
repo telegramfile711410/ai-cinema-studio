@@ -100,6 +100,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
  */
 export async function generateAutoBgm({ outBgmPath, durationSec = 30, style = 'epic_drums' }) {
   const dur = Math.max(5, Number(durationSec) || 30);
+  if (style === 'epic_myth' || style === 'epic_drums') {
+    const scoreExpr = [
+      '0.35*sin(2*PI*73.42*t)*(0.6+0.4*sin(2*PI*0.08*t))',
+      '0.22*sin(2*PI*110.00*t)*(0.5+0.5*cos(2*PI*0.11*t))',
+      '0.14*sin(2*PI*146.83*t)*(0.5+0.5*sin(2*PI*0.05*t))',
+      '0.08*sin(2*PI*220.00*t)*max(0\\,sin(2*PI*0.125*t))',
+      '0.45*sin(2*PI*55*t)*exp(-4.5*mod(t\\,2.0))'
+    ].join('+');
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-f', 'lavfi',
+      '-i', `aevalsrc=${scoreExpr}:s=48000:d=${dur.toFixed(2)}`,
+      '-af', `lowpass=f=1800,aecho=0.8:0.9:60:0.35,afade=t=in:st=0:d=1.5,afade=t=out:st=${Math.max(0, dur - 2.5).toFixed(2)}:d=2.5`,
+      '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+      outBgmPath
+    ]);
+    return outBgmPath;
+  }
   let filter = 'sine=frequency=55:duration=' + dur + ',tremolo=f=2.2:d=0.75,lowpass=f=180';
   if (style === 'mystic_drone') {
     filter = `sine=frequency=110:duration=${dur},tremolo=f=0.4:d=0.4,aecho=0.8:0.88:60:0.4`;
@@ -136,6 +154,10 @@ export async function assemblePart({
   partNumber,
   clipPaths,
   narrationAudioPaths = [],
+  shotAudioPaths = [],
+  shotSpeeds = [],
+  xfadeDuration = 0,
+  theatricalVoice = false,
   bgmPath = null,
   autoBgm = 'none',
   srtPath = null,
@@ -201,16 +223,113 @@ export async function assemblePart({
     }
   }
 
-  const concatTxt = path.join(outputDir, `part_${partNumber}_clips.txt`);
-  fs.writeFileSync(
-    concatTxt,
-    clipsForConcat.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'),
-    'utf-8'
-  );
+  // Edit-time per-shot speed / slow-motion (e.g. 0.75 slow-mo for epic reveals, 1.25 for fast pacing)
+  if (Array.isArray(shotSpeeds) && shotSpeeds.some((s) => Number(s) > 0 && Math.abs(Number(s) - 1) > 0.01)) {
+    const retimed = [];
+    for (let i = 0; i < clipsForConcat.length; i++) {
+      const spd = Number(shotSpeeds[i]) || 1;
+      if (Math.abs(spd - 1) <= 0.01) {
+        retimed.push(clipsForConcat[i]);
+        continue;
+      }
+      const clampedSpd = Math.max(0.5, Math.min(2.0, spd));
+      const spdPath = path.join(outputDir, `part_${partNumber}_spd_${String(i + 1).padStart(3, '0')}.mp4`);
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-i', clipsForConcat[i],
+        '-vf', `setpts=PTS/${clampedSpd}`,
+        '-af', `atempo=${clampedSpd}`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+        '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+        spdPath
+      ]);
+      retimed.push(spdPath);
+    }
+    clipsForConcat = retimed;
+    logger(`Part ${partNumber}: applied edit-time speed/slow-motion adjustments.`);
+  }
+
+  if (Array.isArray(shotAudioPaths) && shotAudioPaths.length > 0) {
+    const syncedClips = [];
+    for (let i = 0; i < clipsForConcat.length; i++) {
+      const clipPath = clipsForConcat[i];
+      const overrideAudio = shotAudioPaths[i];
+      const syncedPath = path.join(outputDir, `part_${partNumber}_synced_${String(i + 1).padStart(3, '0')}.mp4`);
+      if (overrideAudio && fs.existsSync(overrideAudio)) {
+        const narrFx = theatricalVoice
+          ? '[0:a]volume=0.16[sfx];[1:a]bass=g=5:f=120,treble=g=2.5:f=4000,aecho=0.8:0.88:35:0.16,acompressor=threshold=-16dB:ratio=3:attack=10:release=120,adelay=350|350,volume=1.05,apad[narr];[sfx][narr]amix=inputs=2:duration=first:dropout_transition=2[aout]'
+          : '[0:a]volume=0.14[sfx];[1:a]apad[narr];[sfx][narr]amix=inputs=2:duration=first:dropout_transition=2[aout]';
+        await execFileAsync('ffmpeg', [
+          '-y',
+          '-i', clipPath,
+          '-i', overrideAudio,
+          '-filter_complex', narrFx,
+          '-map', '0:v:0',
+          '-map', '[aout]',
+          '-c:v', 'copy',
+          '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+          '-shortest',
+          syncedPath
+        ]);
+      } else {
+        const dialAf = theatricalVoice
+          ? 'acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,bass=g=2:f=120,afade=t=in:st=0:d=0.06'
+          : 'afade=t=in:st=0:d=0.06';
+        await execFileAsync('ffmpeg', [
+          '-y',
+          '-i', clipPath,
+          '-map', '0:v:0',
+          '-map', '0:a:0?',
+          '-c:v', 'copy',
+          '-af', dialAf,
+          '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+          syncedPath
+        ]);
+      }
+      syncedClips.push(syncedPath);
+    }
+    clipsForConcat = syncedClips;
+    logger(`Part ${partNumber}: applied per-shot hybrid audio sync (${syncedClips.length} shots).`);
+  }
 
   const rawVideoPath = path.join(outputDir, `part_${partNumber}_video_raw.mp4`);
-  await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatTxt, '-c', 'copy', rawVideoPath]);
-  logger(`Part ${partNumber}: concatenated ${clipsForConcat.length} clips (low-RAM copy).`);
+  const xfadeSec = Number(xfadeDuration) || 0;
+  if (xfadeSec > 0 && clipsForConcat.length > 1) {
+    const durs = await Promise.all(clipsForConcat.map((p) => probeAudioDuration(p).catch(() => 4)));
+    const inputs = clipsForConcat.flatMap((p) => ['-i', p]);
+    const vChain = [];
+    const aChain = [];
+    let cumOffset = Math.max(0.1, durs[0] - xfadeSec);
+    let prevV = '[0:v]';
+    let prevA = '[0:a]';
+    for (let i = 1; i < clipsForConcat.length; i++) {
+      const outV = i === clipsForConcat.length - 1 ? '[vxf]' : `[v${i}]`;
+      const outA = i === clipsForConcat.length - 1 ? '[axf]' : `[a${i}]`;
+      vChain.push(`${prevV}[${i}:v]xfade=transition=fade:duration=${xfadeSec}:offset=${cumOffset.toFixed(3)}${outV}`);
+      aChain.push(`${prevA}[${i}:a]acrossfade=d=${xfadeSec}:c1=tri:c2=tri${outA}`);
+      prevV = outV;
+      prevA = outA;
+      cumOffset += Math.max(0.1, durs[i] - xfadeSec);
+    }
+    await execFileAsync('ffmpeg', [
+      '-y', ...inputs,
+      '-filter_complex', [...vChain, ...aChain].join(';'),
+      '-map', '[vxf]', '-map', '[axf]',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+      '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
+      rawVideoPath
+    ]);
+    logger(`Part ${partNumber}: joined ${clipsForConcat.length} clips with ${xfadeSec}s xfade.`);
+  } else {
+    const concatTxt = path.join(outputDir, `part_${partNumber}_clips.txt`);
+    fs.writeFileSync(
+      concatTxt,
+      clipsForConcat.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'),
+      'utf-8'
+    );
+    await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatTxt, '-c', 'copy', rawVideoPath]);
+    logger(`Part ${partNumber}: concatenated ${clipsForConcat.length} clips (low-RAM copy).`);
+  }
 
   let mergedAudioPath = null;
   const validAudios = narrationAudioPaths.filter((p) => p && fs.existsSync(p));
@@ -282,9 +401,11 @@ export async function assemblePart({
         dh = 720;
       }
     }
-    const dx = Math.max(0, dw - 160);
-    const dy = Math.max(0, dh - 55);
-    vfFilters.push(`delogo=x=${dx}:y=${dy}:w=150:h=45`);
+    const lw = Math.max(28, Math.round(dw * 0.055));
+    const lh = Math.max(28, Math.round(dh * 0.095));
+    const dx = Math.max(0, dw - lw - Math.round(dw * 0.068));
+    const dy = Math.max(0, dh - lh - Math.round(dh * 0.12));
+    vfFilters.push(`delogo=x=${dx}:y=${dy}:w=${lw}:h=${lh}`);
   }
   if (COLOR_GRADE_FILTERS[colorGrade]) {
     vfFilters.push(COLOR_GRADE_FILTERS[colorGrade]);
@@ -338,7 +459,7 @@ export async function assemblePart({
   } else if (effectiveBgmPath) {
     args.push(
       '-filter_complex',
-      `[0:a]volume=1.0[orig];[1:a]volume=0.22[bgm];[orig][bgm]amix=inputs=2:duration=first:dropout_transition=2${lufsFilter}[aout]`,
+      `[0:a]asplit=2[orig][sc];[1:a]volume=0.26[bgm];[bgm][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=350[bgmd];[orig][bgmd]amix=inputs=2:duration=first:dropout_transition=2${lufsFilter}[aout]`,
       '-map',
       '0:v:0',
       '-map',
