@@ -227,7 +227,7 @@ server.tool(
 
 const GENRE_RULEBOOKS = {
   'Hindu Mythology':
-    'Volumetric golden god-rays piercing temple incense mist, flickering diya oil-lamp practicals, celestial divine aura, golden/amber rim lighting on crowns/jewelry/astras, low-angle heroic framing, culturally accurate attire/tilak, STRICT Facial Identity Lock.',
+    'Volumetric golden god-rays piercing temple incense mist, flickering diya oil-lamp practicals, celestial divine aura, golden/amber rim lighting on crowns/jewelry/astras, low-angle heroic framing, culturally accurate attire/tilak, STRICT Facial Identity Lock. VIRAL PACING (5-Channel Verified): Full Movie target 18-26 min (3x6-8 min parts); Hook 0:00-0:25 (Shorts: 0:00-0:03) using Forbidden "WHY?" question / In-Media-Res curse-action shock / Arrogant challenge; Cut speed 2-3s battle / 3-5s story (no repeated angles); VO:Dialogue 85:15 (65:35 for ego-clash drama) with muteFlowOnNarration=true; 0.4-0.6s near-silence drop before twists + shankh/drum impact hit; Main Twist/Reversal at 70-82% of runtime; Dark-vs-Gold 2-character conflict thumbnail + SHORT MOVIE/4K badges + 2-4 word gold title; Ending shloka or next-episode teaser + CTA.',
   'Hollywood Sci-Fi':
     'Moody teal-and-amber or cold cyan/tungsten industrial rim lighting, volumetric fog spotlights, cockpit/HUD bounce light on faces, anamorphic widescreen framing, weathered brushed metal & grounded VFX (avoid plastic skin).',
   '3D Animated Feature':
@@ -347,6 +347,13 @@ STRICT RULES:
     - IMAGE-FIRST ROLE LOCK: For multi-character offerings, transformations, or sacred-head scenes, generate a 0-credit 16:9 Start Image FIRST, visually verify character identity/role/tilak/count, clean any corner sparkle with delogo, THEN run first_frame-locked I2V.
     - POST-TRANSFORMATION STATE LOCK: Once a character changes state (e.g. disguise or Sheesh Dan sacrifice), create a variant state sheet (CHAR_XXB) and NEVER revert to the earlier full-body ref in later scenes.
     - LOCATION CONTINUITY LOCK: Extract a clean establishing frame from the first clip of a location and attach it as reference_images slot 3 on follow-up shots so trees, bells, cloth, stairs, and lighting stay identical.
+${genre === 'Hindu Mythology' ? `11. MYTHOLOGY VIRAL RETENTION BLUEPRINT (5-Channel Verified, 15.9M+ views):
+    - OPENING HOOK: ${aspect_ratio === '9:16' ? '0:00-0:03 immediate visual shock + 1 crisp forbidden "WHY?" question' : '0:00-0:25 intense hook using (A) Forbidden "WHY?" paradox questions, (B) In-Media-Res curse/battle shock, or (C) Arrogant challenger quote — plus tease the climax'}.
+    - CUTTING SPEED: 2-3s fast cuts in battles/thrillers, 3-5s in story/emotion; never repeat the same camera rig/angle in consecutive shots.
+    - VO : DIALOGUE RATIO: 85% deep resonant Narrator (Charon, muteFlowOnNarration=true) + 15% intense character dialogue (use 65:35 for ego-clash/diplomacy dramas).
+    - BGM / SFX SILENCE DROP: Mark explicit 0.4-0.6s near-silence drops right before twists, curses, third-eye opens, or divine reveals, followed by shankh/drum/impact SFX.
+    - TWIST PLACEMENT LAW: Place the primary unexpected twist/reversal at 70%-82% of total runtime (teased at opening, paid off near climax).
+    - ENDING & THUMBNAIL: End with emotional resolution + Sanskrit shloka OR next-episode teaser + comment/subscribe CTA. Include stage8_seo thumbnailConcept for a dark-vs-gold 2-character conflict frame with SHORT MOVIE/4K badges and a 2-4 word metallic gold title.` : ''}
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {

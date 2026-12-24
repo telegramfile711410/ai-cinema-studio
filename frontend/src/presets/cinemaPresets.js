@@ -70,6 +70,18 @@ export const CONTINUITY_LOCK_RULES = [
   'Fast 1080p Patch-Splice: Fix 1-3 clips -> pack tiny patch_clips_720p.mp4 -> Kaggle Real-ESRGAN (~3.5m) -> frame-accurate splice into existing 1080p master.'
 ];
 
+export const MYTHOLOGY_VIRAL_PLAYBOOK = {
+  targetDurationMovie: '18–26 min (3 × 6–8 min Parts stitched losslessly)',
+  hookFullMovie: '0:00–0:25 — Forbidden "WHY?" paradox, In-Media-Res curse/battle shock, or Arrogant villain challenge',
+  hookShorts: '0:00–0:03 — Immediate visual shock + 1 crisp mystery question (strictly 9:16)',
+  cuttingSpeed: 'Battle/Thriller: 2–3s per cut | Story/Emotion: 3–5s per cut (never repeat same angle twice)',
+  voDialogueRatio: 'Mystery/Epic: 85% Narrator (Charon) : 15% Flow Lip-Sync Dialogue | Ego-Clash Drama: 65:35',
+  silenceDropRule: 'Insert 0.4–0.6s near-silence drop right before twists, curses, or divine reveals, then hit shankh/drum/impact SFX',
+  twistPlacement: 'Place main twist/reversal at 70%–82% of runtime (tease in opening 20s, pay off at ~73–80%)',
+  thumbnailFormula: '2-character conflict or scale shock, dark storm/fire vs glowing gold deity, SHORT MOVIE + 4K badges, 2–4 word metallic gold title',
+  endingFormula: 'Emotional resolution + Sanskrit shloka OR next-episode teaser ("Coming Soon") + comment/subscribe CTA'
+};
+
 export const GENRE_RULEBOOKS = {
   'Hindu Mythology': {
     id: 'Hindu Mythology',
