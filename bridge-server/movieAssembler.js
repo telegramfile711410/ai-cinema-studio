@@ -156,6 +156,7 @@ export async function assemblePart({
   narrationAudioPaths = [],
   shotAudioPaths = [],
   shotSpeeds = [],
+  muteFlowOnNarration = true,
   xfadeDuration = 0,
   theatricalVoice = false,
   bgmPath = null,
@@ -237,7 +238,7 @@ export async function assemblePart({
       await execFileAsync('ffmpeg', [
         '-y',
         '-i', clipsForConcat[i],
-        '-vf', `setpts=PTS/${clampedSpd}`,
+        '-vf', `setpts=PTS/${clampedSpd},fps=24`,
         '-af', `atempo=${clampedSpd}`,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
         '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k',
@@ -256,9 +257,10 @@ export async function assemblePart({
       const overrideAudio = shotAudioPaths[i];
       const syncedPath = path.join(outputDir, `part_${partNumber}_synced_${String(i + 1).padStart(3, '0')}.mp4`);
       if (overrideAudio && fs.existsSync(overrideAudio)) {
+        const bgGain = muteFlowOnNarration ? 0 : 0.14;
         const narrFx = theatricalVoice
-          ? '[0:a]volume=0.16[sfx];[1:a]bass=g=5:f=120,treble=g=2.5:f=4000,aecho=0.8:0.88:35:0.16,acompressor=threshold=-16dB:ratio=3:attack=10:release=120,adelay=350|350,volume=1.05,apad[narr];[sfx][narr]amix=inputs=2:duration=first:dropout_transition=2[aout]'
-          : '[0:a]volume=0.14[sfx];[1:a]apad[narr];[sfx][narr]amix=inputs=2:duration=first:dropout_transition=2[aout]';
+          ? `[0:a]volume=${bgGain}[sfx];[1:a]bass=g=5:f=120,treble=g=2.5:f=4000,aecho=0.8:0.88:35:0.16,acompressor=threshold=-16dB:ratio=3:attack=10:release=120,adelay=350|350,volume=1.05,apad[narr];[sfx][narr]amix=inputs=2:duration=first:dropout_transition=2[aout]`
+          : `[0:a]volume=${bgGain}[sfx];[1:a]apad[narr];[sfx][narr]amix=inputs=2:duration=first:dropout_transition=2[aout]`;
         await execFileAsync('ffmpeg', [
           '-y',
           '-i', clipPath,
@@ -488,4 +490,124 @@ export async function mergeAllParts({ projectDir, partFiles, logger = console.lo
   await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', finalMoviePath]);
   logger(`Lossless movie merge complete -> ${finalMoviePath}`);
   return finalMoviePath;
+}
+
+/**
+ * Clean the Flow sparkle watermark proportionally from a still image or HD thumbnail.
+ * Run this on first_frame stills BEFORE feeding them to Omni I2V to prevent double sparkles.
+ */
+export async function cleanWatermarkFromImage({ imagePath, outImagePath, width = null, height = null, logger = console.log }) {
+  let dw = width;
+  let dh = height;
+  if (!dw || !dh) {
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=width,height', '-of', 'csv=s=x:p=0', imagePath
+    ]);
+    const [pw, ph] = stdout.trim().split('x').map(Number);
+    dw = pw || 1280;
+    dh = ph || 720;
+  }
+  const lw = Math.max(28, Math.round(dw * 0.055));
+  const lh = Math.max(28, Math.round(dh * 0.095));
+  const dx = Math.max(0, dw - lw - Math.round(dw * 0.068));
+  const dy = Math.max(0, dh - lh - Math.round(dh * 0.12));
+  await execFileAsync('ffmpeg', ['-y', '-v', 'error', '-i', imagePath, '-vf', `delogo=x=${dx}:y=${dy}:w=${lw}:h=${lh}`, '-q:v', '2', outImagePath]);
+  logger(`Cleaned watermark (${dx},${dy} ${lw}x${lh}) -> ${outImagePath}`);
+  return outImagePath;
+}
+
+/**
+ * Extract a clean establishing location frame from an earlier clip to lock trees, bells,
+ * architecture, and lighting across follow-up shots (attach as reference_images slot 3).
+ */
+export async function extractLocationRefFrame({ videoPath, timestampSec = 1, outImagePath, logger = console.log }) {
+  await execFileAsync('ffmpeg', [
+    '-y', '-v', 'error', '-ss', String(Math.max(0, Number(timestampSec) || 0)),
+    '-i', videoPath, '-frames:v', '1', '-q:v', '2', outImagePath
+  ]);
+  logger(`Extracted location ref frame @ ${timestampSec}s -> ${outImagePath}`);
+  return outImagePath;
+}
+
+/**
+ * Pack 1–5 fixed CFR 24fps 720p clips into a single compact video-only patch file
+ * for fast partial Kaggle Real-ESRGAN 1080p upscaling (~3 min instead of 36 min).
+ */
+export async function packPatchClips({ clipPaths, outPath, logger = console.log }) {
+  const valid = (clipPaths || []).filter((p) => p && fs.existsSync(p));
+  if (valid.length === 0) throw new Error('packPatchClips: no valid clipPaths provided.');
+  const listPath = `${outPath}.txt`;
+  fs.writeFileSync(listPath, valid.map((p) => `file '${path.resolve(p).replace(/'/g, "'\\''")}'`).join('\n'), 'utf-8');
+  await execFileAsync('ffmpeg', [
+    '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', listPath,
+    '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-r', '24', '-pix_fmt', 'yuv420p',
+    outPath
+  ]);
+  try { fs.unlinkSync(listPath); } catch { /* ignore */ }
+  logger(`Packed ${valid.length} patch clip(s) -> ${outPath}`);
+  return outPath;
+}
+
+/**
+ * Frame-accurately splice upscaled patch segments into an existing 1080p master video
+ * without re-upscaling the whole movie. Copies audio losslessly from audioSourcePath.
+ * splices: Array<{ masterStartSec: number, masterEndSec: number, patchStartFrame: number, patchEndFrame: number }>
+ */
+export async function spliceMasterClips({
+  masterVideoPath,
+  patchVideoPath,
+  audioSourcePath,
+  splices = [],
+  outPath,
+  crf = 17,
+  logger = console.log
+}) {
+  if (!Array.isArray(splices) || splices.length === 0) {
+    throw new Error('spliceMasterClips: splices array cannot be empty.');
+  }
+  const ordered = [...splices].sort((a, b) => a.masterStartSec - b.masterStartSec);
+  const filters = [];
+  const labels = [];
+  let cursor = 0;
+
+  ordered.forEach((sp, idx) => {
+    if (sp.masterStartSec > cursor + 0.001) {
+      const mLabel = `[m${idx}]`;
+      filters.push(`[0:v]trim=start=${cursor.toFixed(4)}:end=${sp.masterStartSec.toFixed(4)},setpts=PTS-STARTPTS${mLabel}`);
+      labels.push(mLabel);
+    }
+    const pLabel = `[p${idx}]`;
+    filters.push(`[1:v]trim=start_frame=${sp.patchStartFrame}:end_frame=${sp.patchEndFrame},setpts=PTS-STARTPTS${pLabel}`);
+    labels.push(pLabel);
+    cursor = sp.masterEndSec;
+  });
+  const tailLabel = '[mtail]';
+  filters.push(`[0:v]trim=start=${cursor.toFixed(4)},setpts=PTS-STARTPTS${tailLabel}`);
+  labels.push(tailLabel);
+  filters.push(`${labels.join('')}concat=n=${labels.length}:v=1:a=0[vout]`);
+
+  await execFileAsync('ffmpeg', [
+    '-y', '-v', 'error',
+    '-i', masterVideoPath,
+    '-i', patchVideoPath,
+    '-i', audioSourcePath || masterVideoPath,
+    '-filter_complex', filters.join(';'),
+    '-map', '[vout]', '-map', '2:a:0',
+    '-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf), '-pix_fmt', 'yuv420p', '-r', '24',
+    '-c:a', 'copy', '-movflags', '+faststart',
+    outPath
+  ]);
+
+  let blackHits = 0;
+  try {
+    const { stderr } = await execFileAsync('ffmpeg', [
+      '-v', 'info', '-i', outPath,
+      '-vf', 'blackdetect=d=0.2:pix_th=0.10', '-an', '-f', 'null', '-'
+    ]);
+    blackHits = (String(stderr || '').match(/black_start:/g) || []).length;
+  } catch { /* ignore */ }
+
+  logger(`Spliced ${ordered.length} patch(es) -> ${outPath} (blackFrames=${blackHits})`);
+  return { outPath, blackHits };
 }

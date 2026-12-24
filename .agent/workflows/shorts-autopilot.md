@@ -26,3 +26,8 @@ Run a fast **30s–90s Vertical (9:16)** Short using **ONLY `cinema-studio-mcp`*
 5. **1080×1920 Assembly & Draft Gate:**
    - Call `assemble_movie_part(format: "shorts", video_language, burn_subtitles: true, remove_watermark: true, normalize_loudness: true)`.
    - Show final `.mp4` path & size, then ask permission before calling `upload_youtube_draft(privacy: "private")`.
+
+## Battle-Tested Guardrails
+- **Image-First + Positive-Only:** For complex or multi-character shots, generate `0`-credit `9:16` still → visual QC → `cleanWatermarkFromImage()` → `first_frame` I2V (prevents double sparkle & role swaps). Never name unwanted items even negatively.
+- **Location & State Lock:** Attach establishing frame (`extractLocationRefFrame`) as ref slot 3 to lock trees/buildings/lighting, and never revert to pre-transformation refs after a disguise or sacrifice.
+- **Flow Recovery & Audio QC:** If `<flow-mobile-long-press-menu>` blocks a finished download, press `Esc` / maximize Chrome and use `flow_download` (0 credits). Keep `muteFlowOnNarration: true` and `fps=24` CFR after any speed/slow-mo adjustment.

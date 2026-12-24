@@ -252,8 +252,16 @@ function runPromptQc(scenes = [], bible = {}) {
   }
   for (const sc of scenes) {
     const i2v = String(sc.i2vPrompt || '');
+    const imgP = String(sc.imagePrompt || '');
+    const combined = `${imgP} ${i2v}`;
     if (/\b(narrator says|voiceover|voice-over|narration:)\b/i.test(i2v) || /["“].{15,}["”]/.test(i2v)) {
       warnings.push(`Scene ${sc.sceneNumber}: Narrator speech leaked into video prompt.`);
+    }
+    if (/\b(no|without|never|avoid)\s+(crown|peacock|shiva|tripundra|second body|duplicate|shoulders|torso|armor|arrows|phone)\b/i.test(combined)) {
+      warnings.push(`Scene ${sc.sceneNumber}: Negative-object phrase detected ("NO <object>"). Use positive-only wording so Flow does not hallucinate the unwanted item.`);
+    }
+    if (/\b(offering|sacred head|severed|sheesh|vishwaroop|transform|disguise)\b/i.test(i2v) && !sc.firstFrame && !sc.startImage) {
+      warnings.push(`Scene ${sc.sceneNumber}: High-stakes offering/transformation shot should use Image-First workflow (generate 0-credit still -> visual QC -> lock first_frame I2V).`);
     }
     for (const ch of chars) {
       const token = String(ch.exactOutfit || '').split(/\s+/).find((w) => w.length > 4);
@@ -334,6 +342,11 @@ STRICT RULES:
 7. STRICT HIGGSFIELD CAMERA RIG & LENS RULE: Every i2vPrompt MUST explicitly name a Higgsfield virtual camera rig (Crash Zoom, Snorricam Body-Mount, Dolly Zoom, FPV Drone Dive, 360 Bullet-Time Orbit, Crane Rise, Slow Push-In, Handheld Tension, Anamorphic Rack Focus, or Static Locked-Off) AND a cinema lens (24mm IMAX, 35mm Anamorphic, 50mm Anamorphic, 85mm Portrait, or 100mm Macro).
 8. STRICT NARRATION + CHARACTER DIALOGUE MIX: stage4_audio_beats MUST blend dramatic Narrator beats (speaker: "Narrator", voice: "Charon") with in-scene Character Dialogue beats (speaker: character name, distinct voice e.g. "Orus", "Alnilam", "Aoede") for Hollywood cinema pacing (while keeping spoken transcript text strictly OUT of imagePrompt and i2vPrompt).
 9. STRICT MULTI-SHOT & MULTI-ANGLE CINEMATIC BLUEPRINT: Plan each dramatic scene freely with 3–5+ varied shots & camera angles (e.g. Wide Establishing 24mm Crane Rise -> Medium Entry 35mm Steadicam -> Over-The-Shoulder 50mm Rack Focus -> Hero Close-Up 85mm Push-In / 360 Orbit -> Pull-Back Exit). NEVER repeat the exact same camera angle or rig in two consecutive clips.
+10. IMAGE-FIRST, POSITIVE-ONLY & STATE/LOCATION LOCK (CRITICAL):
+    - POSITIVE-ONLY PROMPTING: Never name unwanted items even negatively ("NO crown", "NO second body", "NO Shiva stripes"). Describe ONLY what IS visible in frame.
+    - IMAGE-FIRST ROLE LOCK: For multi-character offerings, transformations, or sacred-head scenes, generate a 0-credit 16:9 Start Image FIRST, visually verify character identity/role/tilak/count, clean any corner sparkle with delogo, THEN run first_frame-locked I2V.
+    - POST-TRANSFORMATION STATE LOCK: Once a character changes state (e.g. disguise or Sheesh Dan sacrifice), create a variant state sheet (CHAR_XXB) and NEVER revert to the earlier full-body ref in later scenes.
+    - LOCATION CONTINUITY LOCK: Extract a clean establishing frame from the first clip of a location and attach it as reference_images slot 3 on follow-up shots so trees, bells, cloth, stairs, and lighting stay identical.
 Return JSON with keys: stage1_concept, stage2_architecture, stage3_bible, stage4_audio_beats, stage5_7_scenes, stage8_seo.`;
 
         const res = await fetch(url, {

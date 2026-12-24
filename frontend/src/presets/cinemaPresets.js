@@ -60,6 +60,16 @@ export const MYTHOLOGY_VISUAL_STYLES = [
 export const POLICY_SAFE_ACTION_RULE =
   'NEVER use blocked violence words (blood, bleeding, gore, kill, stab, decapitation, mutilation). Depict intense combat safely using energy/tracer fire, armor-plate sparks, golden/plasma shockwaves, collapsing debris, and ember bursts.';
 
+export const POSITIVE_ONLY_PROMPT_RULE =
+  'Describe ONLY what IS visible in frame. Never name unwanted objects or marks even negatively (avoid "NO crown", "NO second body", "NO Shiva stripes").';
+
+export const CONTINUITY_LOCK_RULES = [
+  'Image-First Role Lock: Generate 0-credit still FIRST -> visual QC (face, tilak, role, count) -> clean sparkle with delogo -> lock first_frame I2V.',
+  'Location Continuity Lock: Extract a clean establishing frame from the first clip of a setting and pass it as reference_images slot 3 on follow-up shots.',
+  'Post-Transformation State Lock: Create CHAR_XXB variant sheets after any disguise or sacrifice so later shots never revert to an old body/outfit.',
+  'Fast 1080p Patch-Splice: Fix 1-3 clips -> pack tiny patch_clips_720p.mp4 -> Kaggle Real-ESRGAN (~3.5m) -> frame-accurate splice into existing 1080p master.'
+];
+
 export const GENRE_RULEBOOKS = {
   'Hindu Mythology': {
     id: 'Hindu Mythology',
